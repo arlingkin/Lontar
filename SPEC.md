@@ -64,14 +64,14 @@ Tidak ada konversi implisit (`1 + 2.0` ditolak). Aturan ini ada di `src/tipe.rs`
 `Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` adalah `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. `Biner`, `Panggil`, `Tugas`, dan `Rentang` berposisi token pertama operan/fungsi/sasaran kiri; `Negasi`/`Tidak` pada `-`/`!`; ekspresi berkurung pada `(`; `Jika`/`Selama`/`Untuk`/`Balik` pada kata kuncinya; `else { .. }` pada `{`. Deklarasi: `Pernyataan::Let` pada `let`; `Fungsi` pada `fn`; `Param` dan `Medan` pada nama; `Struktur`/`Enumerasi`/`Impl` pada `struct`/`enum`/`impl`; `Varian` pada nama. Nama tipe pada anotasi (`let`, parameter, tipe balik, medan, sasaran `impl`) adalah `NamaTipe { nama, pos }` (posisi tokennya). Semua `PartialEq` deklarasi dan `NamaTipe` mengabaikan `pos`; `Enumerasi.varian` kini `Vec<Varian>`.
 
 ## Pemeriksa tipe (sebagian diimplementasi)
-Sudah ada (langkah 4): `Lingkungan`, `periksa_ekspr`, `periksa_blok` di `src/pemeriksa.rs` untuk literal, nama, operator, blok, dan `let`; `Panggil`, `Jika`, `Selama`, `Untuk`, `Rentang`, `Balik`, `Tugas` sementara menghasilkan kesalahan `belum didukung` berposisi. Rancangan akhir: `periksa_program(&Program) -> Result<(), Kesalahan>`, melapor kesalahan pertama. Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:
+Sudah ada (langkah 4-5): `Lingkungan`, `periksa_ekspr`, `periksa_blok` di `src/pemeriksa.rs` untuk literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, dan penugasan; `Panggil` dan `Balik` sementara menghasilkan kesalahan `belum didukung` berposisi. Rancangan akhir: `periksa_program(&Program) -> Result<(), Kesalahan>`, melapor kesalahan pertama. Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:
 - Literal bulat `Int`, desimal `Float`, `true`/`false` `Bool`.
 - Nama harus sudah didefinisikan: `nama 'x' belum didefinisikan`. Bayangan (`let` nama sama) diperbolehkan.
 - `let x [: T] = e`: tipe `x` = tipe `e`; anotasi harus sama dengan tipe `e` dan dikenal (`Tipe::dari_nama`), selain itu `tipe 'Foo' tidak dikenal`.
-- `x = e`: `x` harus `mut` dan tipenya sama dengan `e`.
+- `x = e`: `x` harus sudah ada dan `mut` (`'x' tidak dapat diubah; tambahkan 'mut'`, di posisi `x`) dan tipenya sama dengan `e` (beda: kesalahan di posisi `e`); hasil `()`.
 - Blok: tipe = tipe nilai akhir bila ada, selain itu `()`; membuka lingkup baru.
-- `if c { a } else { b }`: `c` `Bool`; tipe `a` = tipe `b` (hasil); tanpa `else`: `a` harus `()`.
-- `while c { .. }`: `c` `Bool`, hasil `()`. `for i in a..b`: `a` dan `b` `Int`, `i` bertipe `Int`, hasil `()`.
+- `if c { a } else { b }`: `c` `Bool` (kesalahan di posisi `c`); tipe `a` = tipe `b` (hasil; beda: kesalahan di posisi cabang `else`); tanpa `else`: `a` harus `()` (kesalahan di posisi `if`).
+- `while c { .. }`: `c` `Bool`, hasil `()`. `for i in a..b` (atau `a..=b`): `a` dan `b` `Int` (kesalahan di posisi ujung yang salah), `i` bertipe `Int` dan tidak `mut`, hanya terlihat di badan, hasil `()`. `for` hanya berulang pada rentang, dan rentang tidak boleh dipakai di luar `for`.
 - `return e`: tipe `e` = tipe balik fungsi (tanpa nilai: `()`).
 - Fungsi: tipe badan = tipe balik (tanpa `->`: `()`); panggilan: jumlah dan tipe argumen cocok, hasil = tipe balik.
 - Semua pesan berbahasa Indonesia dan berposisi: `kesalahan di baris B, kolom K: ...`.
