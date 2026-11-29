@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) berjalan: langkah 1 (`src/tipe.rs`), langkah 2 (posisi pada `Ekspr`), dan langkah 3 (posisi pada deklarasi dan `NamaTipe`) selesai; 97 tes lulus, CI hijau pada 1f21d67.
-Seluruh AST kini berposisi. **Tugas sesi berikutnya: M3 langkah 4 (`src/pemeriksa.rs`, rincian di Berikutnya #1).**
+M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) berjalan: langkah 1 (`src/tipe.rs`), 2-3 (posisi pada seluruh AST), dan 4 (`src/pemeriksa.rs`: lingkungan dan ekspresi dasar) selesai; 110 tes lulus, CI hijau pada a3255b0.
+**Tugas sesi berikutnya: M3 langkah 5 (kontrol alur dan penugasan di pemeriksa, rincian di Berikutnya #1).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -31,22 +31,24 @@ Seluruh AST kini berposisi. **Tugas sesi berikutnya: M3 langkah 4 (`src/pemeriks
 - [x] 2026-11-28: Serah-terima sesi: keputusan posisi AST, rincian M3 langkah 2, peta jalan sampai selesai (ROADMAP.md); rancangan posisi AST dan pemeriksa tipe (SPEC.md); RITUAL SESI wajib awal/akhir, aturan dependensi dan versi (CLAUDE.md). Hanya dokumen; kode tidak berubah.
 - [x] 2026-11-29: M3 langkah 2: `Posisi { baris, kolom }`, `Ekspr` menjadi `struct { jenis: JenisEkspr, pos }` dengan `PartialEq` mengabaikan `pos`; parser mengisi posisi token pertama tiap node (kurung: `(`). 5 tes posisi baru; 91 tes lulus, fmt bersih, 0 warning; CI hijau pada bdb2a0a.
 - [x] 2026-11-29: M3 langkah 3: `pos` pada `Pernyataan::Let`, `Fungsi`, `Param`, `Medan`, `Struktur`, `Varian` (baru; `Enumerasi.varian` kini `Vec<Varian>`), `Enumerasi`, `Impl`; nama tipe menjadi `NamaTipe { nama, pos }`. 6 tes baru; 97 tes lulus, fmt bersih, 0 warning; CI hijau pada 1f21d67.
+- [x] 2026-11-29: M3 langkah 4: `src/pemeriksa.rs` (`Lingkungan` dengan lingkup bertumpuk; `periksa_ekspr`, `periksa_blok` untuk literal, nama, operator, blok, `let` beranotasi; kesalahan berposisi; jenis lain `belum didukung`). 13 tes baru; 110 tes lulus, fmt bersih, 0 warning; CI hijau pada a3255b0.
 ## Berikutnya
-1. **M3 langkah 4: `src/pemeriksa.rs` (lingkungan dan ekspresi dasar)** (tugas sesi depan, ambil apa adanya)
-   - Tujuan: `periksa_ekspr(&Ekspr, &mut Lingkungan) -> Result<Tipe, Kesalahan>` untuk literal, nama, operator, blok, dan `let`, dengan kesalahan berposisi.
-   - Berkas: `src/pemeriksa.rs` (baru), `src/lib.rs` (`pub mod pemeriksa;`); perbarui SPEC.md (bagian Pemeriksa tipe: tandai yang sudah ada) dan README.md (daftar kode).
+1. **M3 langkah 5: kontrol alur dan penugasan di `src/pemeriksa.rs`** (tugas sesi depan, ambil apa adanya)
+   - Tujuan: `periksa_ekspr` mendukung `Jika`, `Selama`, `Untuk`, `Rentang`, `Tugas` dengan kesalahan berposisi.
+   - Berkas: `src/pemeriksa.rs`; perbarui SPEC.md (bagian Pemeriksa tipe) dan README.md (baris `src/pemeriksa.rs`).
    - Langkah:
-     1. `Lingkungan`: tumpukan lingkup `Vec<HashMap<String, (Tipe, bool)>>` (`std` saja) dengan `masuk()`, `keluar()`, `definisikan(nama, tipe, ubah)`, `cari(nama) -> Option<(Tipe, bool)>` (lingkup terdalam dulu; bayangan boleh).
-     2. `periksa_ekspr`: `Int`/`Float`/`Bool` = tipenya; `Nama` = `cari` atau `nama 'x' belum didefinisikan` di `e.pos`; `Negasi`/`Tidak`/`Biner` memakai `tipe_negasi`/`tipe_tidak`/`tipe_biner` (`Err(String)` dibungkus `Kesalahan::baru(pesan, pos.baris, pos.kolom)` di posisi node).
-     3. `Blok`: `masuk()`; `Pernyataan::Let`: periksa nilai; anotasi lewat `Tipe::dari_nama` (`tipe 'Foo' tidak dikenal` di `NamaTipe.pos`); anotasi beda dengan tipe nilai = kesalahan di posisi nilai; `definisikan`; `Ekspresi`: periksa; hasil blok = tipe nilai akhir atau `Tipe::Unit`; `keluar()`.
-     4. Jenis lain (`Panggil`, `Jika`, `Selama`, `Untuk`, `Rentang`, `Balik`, `Tugas`) sementara mengembalikan kesalahan `belum didukung oleh pemeriksa` di posisinya (diganti di langkah 5-6).
-     5. Tes per aturan (minimal 8): tiap literal, nama tak ada, bayangan, operator valid/tidak valid dengan posisi, `let` beranotasi cocok/beda/tak dikenal, lingkup blok (variabel tidak bocor), blok kosong = `Unit`.
+     1. `Jika`: `syarat` harus `Bool` (kesalahan di `syarat.pos`); `maka` lewat `periksa_blok`; dengan `else`: tipe `lainnya` (`periksa_ekspr`) harus sama dengan tipe `maka`, hasil = tipe itu (beda: kesalahan di `lainnya.pos`); tanpa `else`: `maka` harus `Unit` (kesalahan di posisi `if`), hasil `Unit`.
+     2. `Selama`: `syarat` `Bool`; badan lewat `periksa_blok` (tipe nilai badan diabaikan); hasil `Unit`.
+     3. `Rentang`: kedua ujung `Int` (kesalahan di posisi ujung yang salah). Rentang di luar `iter` milik `for` = kesalahan `rentang hanya dapat dipakai pada for`.
+     4. `Untuk`: `iter` harus `Rentang`; `masuk()`, `definisikan(nama, Int, false)`, `periksa_blok(badan)`, `keluar()`; hasil `Unit`.
+     5. `Tugas`: `sasaran` (selalu `Nama`) harus ada (`belum didefinisikan` di posisi sasaran) dan dideklarasikan `mut` (kesalahan `'x' tidak dapat diubah; tambahkan 'mut'` di posisi sasaran); tipe `nilai` = tipe sasaran (beda: kesalahan di `nilai.pos`); hasil `Unit`.
+     6. Tes (minimal 12): tiap aturan lolos dan gagal dengan posisi, `let x = if c { 1 } else { 2 }`, `else if`, variabel `for` tidak bocor, `x = ..` pada non-`mut`.
    - Selesai bila: semua tes lama lulus, tes baru lulus, `cargo fmt --check` bersih, 0 warning, CI hijau; SPEC.md dan README.md cocok dengan kenyataan.
-   - Awas: kesalahan pertama saja; jangan mengubah parser atau `src/tipe.rs`; belum ada penugasan/`mut` (langkah 5).
-2. M3 langkah 5: kontrol alur: `if`/`else`, `while`, `for` + rentang, `return`, penugasan (variabel harus `mut`).
-3. M3 langkah 6: fungsi dan panggilan (jumlah dan tipe argumen, tipe balik) dan `periksa_program(&Program) -> Result<(), Kesalahan>`.
-4. M3 langkah 7: tipe pengguna (`struct`/`enum`/`impl`) di pemeriksa.
-5. M2b: lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata (sebelum M5).
+   - Awas: `Panggil` dan `Balik` tetap `belum didukung` (langkah 6); jangan mengubah parser atau `src/tipe.rs`.
+2. M3 langkah 6: `return`, fungsi dan panggilan (jumlah dan tipe argumen, tipe balik, tabel fungsi) dan `periksa_program(&Program) -> Result<(), Kesalahan>`.
+3. M3 langkah 7: tipe pengguna (`struct`/`enum`/`impl`) di pemeriksa.
+4. M2b: lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata (sebelum M5).
+5. M4: IR sederhana dari AST yang sudah diperiksa (lihat Peta jalan).
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7: lihat Berikutnya; langkah 7 = tipe pengguna (`struct`/`enum`/`impl`).
 - M2b (susulan, sebelum M5): lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata; tiap fitur dengan tes dan SPEC.
