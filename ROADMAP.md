@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) berjalan: langkah 1 (`src/tipe.rs`), 2-3 (posisi pada seluruh AST), 4 (`src/pemeriksa.rs`: lingkungan dan ekspresi dasar), dan 5 (`if`/`while`/`for`/rentang/penugasan) selesai; 125 tes lulus, CI hijau pada ff2b442.
-**Tugas sesi berikutnya: M3 langkah 6 (`return`, fungsi, panggilan, `periksa_program`; rincian di Berikutnya #1).**
+M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) berjalan: langkah 1 (`src/tipe.rs`), 2-3 (posisi pada seluruh AST), 4 (`src/pemeriksa.rs`: lingkungan dan ekspresi dasar), 5 (`if`/`while`/`for`/rentang/penugasan), dan 6 (`return`, fungsi, panggilan, `periksa_program`) selesai; 139 tes lulus, CI hijau pada 4f53f15.
+**Tugas sesi berikutnya: M3 langkah 7 (tipe pengguna `struct`/`enum`/`impl` di pemeriksa; rincian di Berikutnya #1).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -33,23 +33,27 @@ M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) b
 - [x] 2026-11-29: M3 langkah 3: `pos` pada `Pernyataan::Let`, `Fungsi`, `Param`, `Medan`, `Struktur`, `Varian` (baru; `Enumerasi.varian` kini `Vec<Varian>`), `Enumerasi`, `Impl`; nama tipe menjadi `NamaTipe { nama, pos }`. 6 tes baru; 97 tes lulus, fmt bersih, 0 warning; CI hijau pada 1f21d67.
 - [x] 2026-11-29: M3 langkah 4: `src/pemeriksa.rs` (`Lingkungan` dengan lingkup bertumpuk; `periksa_ekspr`, `periksa_blok` untuk literal, nama, operator, blok, `let` beranotasi; kesalahan berposisi; jenis lain `belum didukung`). 13 tes baru; 110 tes lulus, fmt bersih, 0 warning; CI hijau pada a3255b0.
 - [x] 2026-11-30: M3 langkah 5: `src/pemeriksa.rs` memeriksa `if`/`else`/`else if` (syarat `Bool`, cabang bertipe sama, tanpa `else` harus `()`), `while`, `for` (variabel `Int` tidak `mut`, lingkup sendiri), rentang (ujung `Int`, hanya pada `for`), dan penugasan (sasaran ada dan `mut`, tipe sama); kesalahan berposisi. 15 tes baru; 125 tes lulus, fmt bersih, 0 warning; CI hijau pada ff2b442.
+- [x] 2026-11-30: M3 langkah 6: `src/pemeriksa.rs` memeriksa `return` (hanya dalam fungsi; tipe sama dengan tipe balik), panggilan (fungsi ada, jumlah dan tipe argumen), dan `periksa_program` (tanda tangan dikumpulkan dulu sehingga panggilan sebelum definisi dan rekursi sah; nama fungsi ganda ditolak; parameter tidak `mut`; badan cocok dengan tipe balik); kesalahan berposisi. 14 tes baru; 139 tes lulus; CI hijau pada 4f53f15 (Rust stable dan 1.75.0). Dokumen direkonsiliasi pada sesi berikutnya.
 ## Berikutnya
-1. **M3 langkah 6: `return`, fungsi, panggilan, dan `periksa_program`** (tugas sesi depan, ambil apa adanya)
-   - Tujuan: `periksa_program(&Program) -> Result<(), Kesalahan>` memeriksa semua `fn` tingkat atas; `Balik` dan `Panggil` didukung di `periksa_ekspr`.
-   - Berkas: `src/pemeriksa.rs` (cek `src/lib.rs` bila modul diekspor); perbarui SPEC.md (bagian Pemeriksa tipe) dan README.md (baris `src/pemeriksa.rs`). Baca definisi `Fungsi`/`Param`/`Program` di `src/parser.rs` sebelum menulis.
+1. **M3 langkah 7: tipe pengguna (`struct`/`enum`/`impl`) di pemeriksa** (tugas sesi depan, ambil apa adanya)
+   - Tujuan: `periksa_program` juga memeriksa deklarasi `struct`/`enum`/`impl`, dan nama tipe pengguna sah sebagai tipe parameter, tipe balik, dan anotasi `let`. Belum ada nilai bertipe pengguna (literal struct, `.`, varian berdata menunggu M2b), jadi cakupan hanya deklarasi dan penggunaan sebagai nama tipe.
+   - Berkas: `src/tipe.rs` (tambah `Tipe::Nama(String)`, perluas `dari_nama` atau tambah pemeta yang menerima himpunan nama tipe pengguna), `src/pemeriksa.rs`; perbarui SPEC.md (Pemeriksa tipe, "Belum didukung") dan README.md (baris `src/pemeriksa.rs`, Status). Baca `Struktur`/`Medan`/`Enumerasi`/`Varian`/`Impl` di `src/parser.rs` dan semua pemakai `Tipe` (grep) sebelum menulis.
    - Langkah:
-     1. `Lingkungan`: tambah tabel fungsi `nama -> (Vec<Tipe>, Tipe)` dan tipe balik fungsi yang sedang diperiksa (`Option<Tipe>`), lengkap dengan metode dan tes lingkungan.
-     2. `Balik(e)`: di luar fungsi = kesalahan; tipe `e` (tanpa nilai: `()`) harus sama dengan tipe balik (beda: kesalahan di posisi `e`, atau di posisi `return` bila tanpa nilai); hasil `()`.
-     3. `Panggil`: `fungsi` harus `Nama` yang ada di tabel (selain itu kesalahan di posisi `fungsi`); jumlah argumen sama (kesalahan di posisi panggilan); tiap argumen bertipe sama dengan parameter (kesalahan di posisi argumen); hasil = tipe balik.
-     4. `periksa_program`: kumpulkan tanda tangan semua fungsi dulu (nama ganda = kesalahan di posisi fungsi kedua; tipe parameter/balik harus dikenal, di posisi `NamaTipe`), lalu tiap badan: `masuk()`, definisikan parameter (tidak `mut`), set tipe balik, `periksa_blok`, cocokkan tipe badan dengan tipe balik (beda: di posisi nilai akhir bila ada, selain itu posisi fungsi), `keluar()`. `struct`/`enum`/`impl` diabaikan (langkah 7).
-     5. Tes (minimal 12): tiap aturan lolos dan gagal dengan posisi, rekursi, panggilan sebelum definisi, nama fungsi ganda, parameter tidak dapat diubah, `return` di luar fungsi.
-   - Selesai bila: semua tes lama lulus, tes baru lulus, `cargo fmt --check` bersih, 0 warning, CI hijau; SPEC.md dan README.md cocok dengan kenyataan.
-   - Awas: `return` belum punya tipe never, hasilnya `()` sementara (catat sebagai utang bila menyulitkan `let x: i32 = if c { return 1 } else { 2 }`); jangan mengubah parser atau `src/tipe.rs`.
-2. M3 langkah 7: tipe pengguna (`struct`/`enum`/`impl`) di pemeriksa.
-3. M2b: lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata (sebelum M5).
-4. M4: IR sederhana dari AST yang sudah diperiksa (lihat Peta jalan).
+     1. `Tipe::Nama(String)` dengan `Display`/pesan kesalahan memakai nama tipe; grep semua `match` pada `Tipe` agar tetap lengkap; tes di `tipe.rs`.
+     2. Kumpulkan nama `struct` dan `enum` dulu (tabel nama tipe); nama ganda lintas keduanya atau bentrok dengan tipe dasar (`i32`, dst.) = kesalahan di posisi deklarasi kedua. Resolusi `NamaTipe`: tipe dasar dulu, lalu tabel; tak dikenal = kesalahan di posisi `NamaTipe`. Pakai resolusi ini juga untuk parameter, tipe balik, dan `let` beranotasi (ganti pemanggilan `dari_nama` langsung).
+     3. `struct`: nama medan unik (ganda = kesalahan di posisi medan kedua); tipe medan dikenal. `enum`: nama varian unik (ganda = posisi varian kedua).
+     4. `impl Nama`: `Nama` harus tipe pengguna yang ada (selain itu kesalahan di posisi `untuk`); tiap `fn` diperiksa seperti fungsi biasa; nama metode unik per `impl`. Metode tidak masuk tabel fungsi global (belum dapat dipanggil sampai M2b ada `.`/`Tipe::f`).
+     5. Tes (minimal 12): tiap aturan lolos dan gagal dengan posisi, tipe pengguna sebagai parameter/balik/`let`, tipe tak dikenal, nama ganda, bentrok dengan tipe dasar, `impl` untuk tipe tak ada, dan perbandingan `Nama` vs `Nama` sama tipe.
+   - Selesai bila: tes lama dan baru lulus, `cargo fmt --check` bersih, 0 warning, CI hijau (Rust 1.75.0 dan stable); SPEC.md dan README.md cocok dengan kenyataan.
+   - Awas: jangan mengubah parser atau lexer; operator pada `Tipe::Nama` tetap ditolak oleh `tipe_biner` (tidak perlu aturan baru); `return` belum bertipe never (utang yang sama dengan langkah 6).
+2. **M2b langkah 1: lexer string, char, escape, `/* */`, `1_000`** (rinci ringkas)
+   - Berkas: `src/lexer.rs` (`Jenis` baru: `Str`, `Char`), tes lexer, SPEC.md. Tanpa mengubah parser.
+   - Selesai bila: literal string/char dengan escape `\n \t \\ \" \'` dan komentar blok (tanpa nesting) di-token dengan posisi; string/komentar tak tertutup = kesalahan berposisi berbahasa Indonesia; tes per aturan.
+3. M2b langkah 2: parser literal string/char, akses `.`, literal struct `Nama { a: e }`.
+4. M2b langkah 3: `match` dan varian enum berdata (parser, lalu pemeriksa pada M6).
+5. M4: IR sederhana dari AST yang sudah diperiksa (lihat Peta jalan; putuskan AST berketik atau tidak di awal).
 ## Peta jalan sampai selesai
-- M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-5 selesai; langkah 6-7: lihat Berikutnya; langkah 7 = tipe pengguna (`struct`/`enum`/`impl`).
+- M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-6 selesai; langkah 7 = tipe pengguna (`struct`/`enum`/`impl`), rincian di Berikutnya.
 - M2b (susulan, sebelum M5): lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata; tiap fitur dengan tes dan SPEC.
 - M4 IR: `src/ir.rs` dan `turunkan(&Program) -> Ir`; putuskan di awal apakah memakai AST berketik; selesai bila program contoh diturunkan dan format IR terdokumentasi di SPEC.md.
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
