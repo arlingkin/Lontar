@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) langkah 1-7 selesai: langkah 1 (`src/tipe.rs`), 2-3 (posisi pada seluruh AST), 4 (`src/pemeriksa.rs`: lingkungan dan ekspresi dasar), 5 (`if`/`while`/`for`/rentang/penugasan), 6 (`return`, fungsi, panggilan, `periksa_program`), dan 7 (`struct`/`enum`/`impl` dan tipe pengguna sebagai nama tipe); 150 tes lulus, CI hijau pada 1677bd7.
-**Tugas sesi berikutnya: M2b langkah 1 (lexer string, char, escape, `/* */`, `1_000`; rincian di Berikutnya #1).**
+M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) langkah 1-7 selesai: langkah 1 (`src/tipe.rs`), 2-3 (posisi pada seluruh AST), 4 (`src/pemeriksa.rs`: lingkungan dan ekspresi dasar), 5 (`if`/`while`/`for`/rentang/penugasan), 6 (`return`, fungsi, panggilan, `periksa_program`), dan 7 (`struct`/`enum`/`impl` dan tipe pengguna sebagai nama tipe); M2b langkah 1 (lexer string, char, escape, `/* */`, `1_000`) selesai; 162 tes lulus, CI hijau pada cba8ee2.
+**Tugas sesi berikutnya: M2b langkah 2 (parser string/char, akses `.`, literal struct; rincian di Berikutnya #1).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -35,23 +35,26 @@ M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) l
 - [x] 2026-11-30: M3 langkah 5: `src/pemeriksa.rs` memeriksa `if`/`else`/`else if` (syarat `Bool`, cabang bertipe sama, tanpa `else` harus `()`), `while`, `for` (variabel `Int` tidak `mut`, lingkup sendiri), rentang (ujung `Int`, hanya pada `for`), dan penugasan (sasaran ada dan `mut`, tipe sama); kesalahan berposisi. 15 tes baru; 125 tes lulus, fmt bersih, 0 warning; CI hijau pada ff2b442.
 - [x] 2026-11-30: M3 langkah 6: `src/pemeriksa.rs` memeriksa `return` (hanya dalam fungsi; tipe sama dengan tipe balik), panggilan (fungsi ada, jumlah dan tipe argumen), dan `periksa_program` (tanda tangan dikumpulkan dulu sehingga panggilan sebelum definisi dan rekursi sah; nama fungsi ganda ditolak; parameter tidak `mut`; badan cocok dengan tipe balik); kesalahan berposisi. 14 tes baru; 138 tes lulus; CI hijau pada 4f53f15 (Rust stable dan 1.75.0). Dokumen direkonsiliasi pada sesi berikutnya.
 - [x] 2026-11-30: M3 langkah 7: `Tipe::Nama(String)` (`Tipe` tidak lagi `Copy`); `periksa_program` mendaftarkan nama `struct`/`enum` dulu (ganda atau bentrok dengan tipe dasar ditolak), memeriksa medan dan varian unik serta tipe medan dikenal, dan memeriksa `impl` (tipe harus `struct`/`enum`; metode unik per `impl`, diperiksa seperti fungsi). Tipe pengguna sah pada parameter, tipe balik, dan `let` beranotasi. 12 tes baru; 150 tes lulus, fmt bersih, 0 warning; CI hijau pada 1677bd7 (Rust stable dan 1.75.0).
+- [x] 2026-11-30: M2b langkah 1: `src/lexer.rs` mengenali string `".."` (`Jenis::Str`) dan char `'a'` (`Jenis::Char`) satu baris dengan escape `\n \t \r \0 \\ \" \'`, komentar blok `/* */` tanpa nesting (lintas baris, posisi tetap benar), dan pemisah angka `1_000`/`1_0.2_5`; kesalahan berposisi berbahasa Indonesia (string/char/komentar tak ditutup, char kosong atau lebih dari satu karakter, escape tak dikenal, `_` ganda atau di akhir angka). Parser tidak diubah: token baru menghasilkan `diharapkan ekspresi, ditemukan token tidak terduga`. 12 tes baru; 162 tes lulus, fmt bersih, 0 warning; CI hijau pada cba8ee2 (Rust stable dan 1.75.0).
 ## Berikutnya
-1. **M2b langkah 1: lexer string, char, escape, `/* */`, `1_000`** (tugas sesi depan, ambil apa adanya)
-   - Tujuan: `tokenisasi` mengenali literal string `"..."`, char `'a'`, komentar blok `/* .. */`, dan pemisah angka `1_000`. Parser tidak diubah.
-   - Berkas: `src/lexer.rs` (tes di modulnya); perbarui SPEC.md (tata bahasa/"Belum didukung") dan README.md (baris `src/lexer.rs`). Baca `Jenis` dan loop utama `tokenisasi` di `src/lexer.rs`, lalu grep semua `match` pada `Jenis` di `src/parser.rs` agar tetap lengkap.
+1. **M2b langkah 2: parser string/char, akses `.`, literal struct** (tugas sesi depan, ambil apa adanya)
+   - Tujuan: `parse_ekspr`/`parse_program` mengurai `"teks"`, `'c'`, `a.b` (berantai), dan `Nama { a: e, b: f, }`. Pemeriksa menolak jenis baru dengan `belum didukung` berposisi (semantik di M3b).
+   - Berkas: `src/parser.rs`, `src/pemeriksa.rs` (arm untuk jenis baru; lihat arm `belum didukung` yang ada), SPEC.md (tata bahasa dan "Belum didukung"), README.md (Status, baris `src/parser.rs`). Baca `JenisEkspr`, `primer`, `panggilan`, `jika`, `selama`, `untuk`, dan aturan baris baru di `akhir` sebelum menulis.
    - Langkah:
-     1. `Jenis::Str(String)` dan `Jenis::Char(char)`; escape `\n \t \r \0 \\ \" \'`; escape lain = kesalahan di posisi `\`. String tanpa baris baru mentah.
-     2. Kesalahan berposisi berbahasa Indonesia: string/char tak ditutup (posisi tanda kutip pembuka), char kosong `''` atau lebih dari satu karakter, komentar blok tak ditutup (posisi `/*`). Komentar blok tanpa nesting.
-     3. `1_000` dan `1_0.5`: garis bawah di antara digit diabaikan nilainya; garis bawah di awal/akhir/ganda = kesalahan (di awal bagian dari identifier, jadi hanya akhir/ganda yang diuji). `Int` yang meluap `i64` tetap perilaku lama.
-     4. Tes (minimal 12): tiap jenis token dan posisi, tiap escape, tiap kesalahan, komentar blok lintas baris menaikkan nomor baris dengan benar, `/` dan `//` tidak terganggu.
+     1. `JenisEkspr::Str(String)`, `Char(char)` di `primer` (posisi = token); tes AST.
+     2. `JenisEkspr::Akses { objek: Box<Ekspr>, nama: String }` sebagai postfix sejajar panggilan (`a.b.c`, `f(x).y`, `a.b(c)` = `Panggil` pada `Akses`); posisi = ekspresi paling kiri. `.` pada baris baru melanjutkan ekspresi (seperti operator biner); `..`/`..=` tidak terpengaruh. Penugasan ke `a.b = e` tetap ditolak (utang yang ada).
+     3. `JenisEkspr::LiteralStruct { nama: String, isi: Vec<(String, Ekspr)> }`: hanya bila nama diikuti `{` di baris yang sama, lalu `}` atau `ident :`; koma akhir opsional; nama medan ganda ditolak di pemeriksa (M3b), bukan di parser. Posisi = nama.
+     4. Larangan di posisi syarat: tambah bendera parser `tanpa_struct` yang aktif saat mengurai syarat `if`/`while` dan `iter` pada `for`, dan dipulihkan di dalam `( )`; di sana `Nama {` dibaca sebagai blok, bukan literal.
+     5. Pemeriksa: arm `Str`/`Char`/`Akses`/`LiteralStruct` = `belum didukung` di posisi ekspresi.
+     6. Tes (minimal 16): tiap bentuk, rantai, posisi, `if x { }` dan `while x { }` tetap blok, `if (P { a: 1 }) { }` literal, koma akhir, `.` lintas baris, kesalahan (`a.`, `P { a }`, `P { a: }`) berposisi.
    - Selesai bila: semua tes lama dan baru lulus, `cargo fmt --check` bersih, 0 warning, CI hijau; SPEC.md dan README.md cocok.
-   - Awas: posisi token setelah komentar blok multibaris harus benar (baris/kolom); `Jenis` ikut `PartialEq` dengan `f64`, tetap tanpa `Eq`.
-2. **M2b langkah 2: parser string/char, akses `.`, literal struct** (rinci ringkas)
-   - Berkas: `src/parser.rs`, `src/pemeriksa.rs` (jenis baru = `belum didukung` dulu), SPEC.md. `JenisEkspr::Str`/`Char`, akses medan `a.b` (berantai, posisi = ekspresi kiri), literal struct `Nama { a: e, }`.
-   - Selesai bila: literal struct tidak ambigu dengan blok pada syarat `if`/`while`/`for` (dilarang di sana, seperti Rust); tes parser per bentuk dan per kesalahan; pemeriksa menolak jenis baru dengan pesan `belum didukung` berposisi.
-3. M2b langkah 3: `match` (`pola => ekspr`, varian enum, `_`) dan varian enum berdata di parser.
-4. M3b: pemeriksa untuk fitur M2b: `Tipe::Str`/`Char`, akses medan, literal struct, `match`, varian enum, pemanggilan metode (memutuskan sintaks pemanggilan metode).
-5. M4: IR sederhana dari AST yang sudah diperiksa (lihat Peta jalan; putuskan AST berketik atau tidak di awal).
+   - Awas: grep semua `match` pada `JenisEkspr` (parser, pemeriksa, tes) agar tetap lengkap; `PartialEq` `Ekspr` mengabaikan `pos`, pertahankan; jangan mengubah lexer.
+2. **M2b langkah 3: `match` dan varian enum berdata di parser** (rinci ringkas)
+   - Berkas: `src/parser.rs`, SPEC.md. `match e { pola => ekspr, }`; pola: literal (Int/Bool/Str/Char), nama pengikat, `_` (saat ini lexer menghasilkan `Ident("_")`; tentukan perlakuannya), `Tipe::Varian` dan `Tipe::Varian(p, q)`; deklarasi `enum E { A(i32, bool), B }` dan konstruksi `E::A(1, true)` (token `Match`, `FatArrow`, `ColonColon` sudah ada).
+   - Selesai bila: tes parser per bentuk dan per kesalahan; `Varian` menyimpan daftar tipe data (pembandingan AST lama tetap valid); pemeriksa menolak `match` dengan `belum didukung`.
+3. M3b: pemeriksa untuk fitur M2b: `Tipe::Str`/`Char`, akses medan, literal struct (medan lengkap, tak ganda, tipe cocok), `match` (kelengkapan sederhana), konstruksi varian, dan sintaks pemanggilan metode.
+4. M4: IR sederhana dari AST yang sudah diperiksa (lihat Peta jalan; putuskan AST berketik atau tidak di awal).
+5. M5: backend JavaScript (`ke_js`) dengan tes snapshot dan satu tes yang menjalankan hasilnya di `node`.
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
 - M2b (susulan, sebelum M5): lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata; tiap fitur dengan tes dan SPEC.
@@ -65,7 +68,7 @@ M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) l
 ## Ide / Utang teknis
 - Tipe awal menyatukan semua ukuran bilangan (`Int`, `Float`); pisahkan (`i32` vs `i64`) bila backend membutuhkannya.
 - Parser belum mengenal akses `.`, `self`/metode dengan penerima, varian enum berdata, `match`, penugasan ke sasaran selain nama, `let` tanpa nilai awal, dan tipe non-sederhana (`&T`, generik). Operator biner melanjutkan ekspresi lintas baris (`a\n+ b` = `a + b`).
-- Lexer belum mengenal string, char, `/* */`, pemisah angka `1_000`, dan escape; tambahkan saat dibutuhkan parser.
+- Lexer: string hanya satu baris (tanpa string multibaris/raw), belum ada escape `\u{..}`/`\x..`, komentar blok tanpa nesting, belum ada literal bilangan heksa/biner.
 - Evaluasi backend pertama setelah IR; JavaScript tetap kandidat awal.
 - Tentukan strategi pengelolaan memori sebelum implementasi runtime (cakupan tipe awal sudah diputuskan: Int/Float/Bool/Unit).
 - Sandbox (jika perlu cargo lokal): `apt-get update && apt-get install cargo rustfmt` (Rust 1.75, tanpa clippy); kode harus kompatibel Rust 1.75 selama dipakai.
