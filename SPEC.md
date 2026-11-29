@@ -60,8 +60,8 @@ Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32
 | `!e` | `Bool` | `Bool` |
 Tidak ada konversi implisit (`1 + 2.0` ditolak). Aturan ini ada di `src/tipe.rs`.
 
-## Posisi pada AST (`Ekspr` sudah berposisi; deklarasi dan nama tipe belum)
-`Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` adalah `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. `Biner`, `Panggil`, `Tugas`, dan `Rentang` berposisi token pertama operan/fungsi/sasaran kiri; `Negasi`/`Tidak` pada `-`/`!`; ekspresi berkurung pada `(`; `Jika`/`Selama`/`Untuk`/`Balik` pada kata kuncinya; `else { .. }` pada `{`. Langkah 3 (belum) mengerjakan deklarasi (`let`, parameter, fungsi, `struct`/`enum`/`impl`) dan nama tipe (`NamaTipe { nama, pos }`).
+## Posisi pada AST (`Ekspr`, deklarasi, dan nama tipe sudah berposisi)
+`Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` adalah `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. `Biner`, `Panggil`, `Tugas`, dan `Rentang` berposisi token pertama operan/fungsi/sasaran kiri; `Negasi`/`Tidak` pada `-`/`!`; ekspresi berkurung pada `(`; `Jika`/`Selama`/`Untuk`/`Balik` pada kata kuncinya; `else { .. }` pada `{`. Deklarasi: `Pernyataan::Let` pada `let`; `Fungsi` pada `fn`; `Param` dan `Medan` pada nama; `Struktur`/`Enumerasi`/`Impl` pada `struct`/`enum`/`impl`; `Varian` pada nama. Nama tipe pada anotasi (`let`, parameter, tipe balik, medan, sasaran `impl`) adalah `NamaTipe { nama, pos }` (posisi tokennya). Semua `PartialEq` deklarasi dan `NamaTipe` mengabaikan `pos`; `Enumerasi.varian` kini `Vec<Varian>`.
 
 ## Pemeriksa tipe (rancangan; belum diimplementasi)
 API di `src/pemeriksa.rs`: `periksa_program(&Program) -> Result<(), Kesalahan>`, melapor kesalahan pertama. Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:

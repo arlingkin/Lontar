@@ -13,6 +13,18 @@
 use crate::kesalahan::Kesalahan;
 use crate::lexer::{Jenis, Token};
 
+/// `PartialEq` yang membandingkan semua medan terdaftar kecuali `pos`,
+/// agar tes AST tidak bergantung posisi.
+macro_rules! sama_tanpa_pos {
+    ($tipe:ty { $($medan:ident),+ }) => {
+        impl PartialEq for $tipe {
+            fn eq(&self, lain: &Self) -> bool {
+                true $(&& self.$medan == lain.$medan)+
+            }
+        }
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Op {
     Tambah,
@@ -118,56 +130,121 @@ pub struct Blok {
     pub nilai: Option<Box<Ekspr>>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Pernyataan {
+    /// `pos` = token `let`.
     Let {
         nama: String,
         ubah: bool,
-        tipe: Option<String>,
+        tipe: Option<NamaTipe>,
         nilai: Ekspr,
+        pos: Posisi,
     },
     Ekspresi(Ekspr),
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Param {
-    pub nama: String,
-    pub tipe: String,
+impl PartialEq for Pernyataan {
+    fn eq(&self, lain: &Self) -> bool {
+        match (self, lain) {
+            (
+                Pernyataan::Let {
+                    nama: n1,
+                    ubah: u1,
+                    tipe: t1,
+                    nilai: e1,
+                    ..
+                },
+                Pernyataan::Let {
+                    nama: n2,
+                    ubah: u2,
+                    tipe: t2,
+                    nilai: e2,
+                    ..
+                },
+            ) => n1 == n2 && u1 == u2 && t1 == t2 && e1 == e2,
+            (Pernyataan::Ekspresi(a), Pernyataan::Ekspresi(b)) => a == b,
+            _ => false,
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Nama tipe pada anotasi (`i32`, nama `struct`); `pos` = tokennya.
+#[derive(Debug, Clone)]
+pub struct NamaTipe {
+    pub nama: String,
+    pub pos: Posisi,
+}
+sama_tanpa_pos!(NamaTipe { nama });
+
+/// `pos` = nama parameter.
+#[derive(Debug, Clone)]
+pub struct Param {
+    pub nama: String,
+    pub tipe: NamaTipe,
+    pub pos: Posisi,
+}
+sama_tanpa_pos!(Param { nama, tipe });
+
+/// `pos` = token `fn`.
+#[derive(Debug, Clone)]
 pub struct Fungsi {
     pub nama: String,
     pub param: Vec<Param>,
-    pub balik: Option<String>,
+    pub balik: Option<NamaTipe>,
     pub badan: Blok,
+    pub pos: Posisi,
 }
+sama_tanpa_pos!(Fungsi {
+    nama,
+    param,
+    balik,
+    badan
+});
 
-#[derive(Debug, Clone, PartialEq)]
+/// `pos` = nama medan.
+#[derive(Debug, Clone)]
 pub struct Medan {
     pub nama: String,
-    pub tipe: String,
+    pub tipe: NamaTipe,
+    pub pos: Posisi,
 }
+sama_tanpa_pos!(Medan { nama, tipe });
 
-#[derive(Debug, Clone, PartialEq)]
+/// `pos` = token `struct`.
+#[derive(Debug, Clone)]
 pub struct Struktur {
     pub nama: String,
     pub medan: Vec<Medan>,
+    pub pos: Posisi,
 }
+sama_tanpa_pos!(Struktur { nama, medan });
+
+/// `pos` = nama varian.
+#[derive(Debug, Clone)]
+pub struct Varian {
+    pub nama: String,
+    pub pos: Posisi,
+}
+sama_tanpa_pos!(Varian { nama });
 
 /// `enum` dengan varian tanpa data (varian berdata menyusul bersama `match`).
-#[derive(Debug, Clone, PartialEq)]
+/// `pos` = token `enum`.
+#[derive(Debug, Clone)]
 pub struct Enumerasi {
     pub nama: String,
-    pub varian: Vec<String>,
+    pub varian: Vec<Varian>,
+    pub pos: Posisi,
 }
+sama_tanpa_pos!(Enumerasi { nama, varian });
 
-/// `impl Nama { fn .. }`; `untuk` = nama tipe yang dituju.
-#[derive(Debug, Clone, PartialEq)]
+/// `impl Nama { fn .. }`; `untuk` = nama tipe yang dituju; `pos` = token `impl`.
+#[derive(Debug, Clone)]
 pub struct Impl {
-    pub untuk: String,
+    pub untuk: NamaTipe,
     pub fungsi: Vec<Fungsi>,
+    pub pos: Posisi,
 }
+sama_tanpa_pos!(Impl { untuk, fungsi });
 
 /// Isi berkas, dikelompokkan per jenis deklarasi (urutan antarjenis tidak disimpan).
 #[derive(Debug, Clone, PartialEq)]
@@ -298,16 +375,28 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn nama_tipe(&mut self, apa: &str) -> Result<NamaTipe, Kesalahan> {
+        let pos = posisi(self.lihat());
+        let nama = self.ident(apa)?;
+        Ok(NamaTipe { nama, pos })
+    }
+
     fn fungsi(&mut self) -> Result<Fungsi, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.harap(Jenis::Fn, "'fn'")?;
         let nama = self.ident("nama fungsi")?;
         self.harap(Jenis::LParen, "'('")?;
         let mut param = Vec::new();
         while self.lihat().jenis != Jenis::RParen {
+            let pos_param = posisi(self.lihat());
             let n = self.ident("nama parameter")?;
             self.harap(Jenis::Colon, "':'")?;
-            let tipe = self.ident("nama tipe")?;
-            param.push(Param { nama: n, tipe });
+            let tipe = self.nama_tipe("nama tipe")?;
+            param.push(Param {
+                nama: n,
+                tipe,
+                pos: pos_param,
+            });
             if self.lihat().jenis == Jenis::Comma {
                 self.maju();
             } else {
@@ -317,7 +406,7 @@ impl<'a> Parser<'a> {
         self.harap(Jenis::RParen, "')'")?;
         let balik = if self.lihat().jenis == Jenis::Arrow {
             self.maju();
-            Some(self.ident("nama tipe")?)
+            Some(self.nama_tipe("nama tipe")?)
         } else {
             None
         };
@@ -327,19 +416,26 @@ impl<'a> Parser<'a> {
             param,
             balik,
             badan,
+            pos,
         })
     }
 
     fn struktur(&mut self) -> Result<Struktur, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `struct`
         let nama = self.ident("nama struct")?;
         self.harap(Jenis::LBrace, "'{'")?;
         let mut medan = Vec::new();
         while self.lihat().jenis != Jenis::RBrace {
+            let pos_medan = posisi(self.lihat());
             let n = self.ident("nama medan")?;
             self.harap(Jenis::Colon, "':'")?;
-            let tipe = self.ident("nama tipe")?;
-            medan.push(Medan { nama: n, tipe });
+            let tipe = self.nama_tipe("nama tipe")?;
+            medan.push(Medan {
+                nama: n,
+                tipe,
+                pos: pos_medan,
+            });
             if self.lihat().jenis == Jenis::Comma {
                 self.maju();
             } else {
@@ -347,16 +443,22 @@ impl<'a> Parser<'a> {
             }
         }
         self.harap(Jenis::RBrace, "'}'")?;
-        Ok(Struktur { nama, medan })
+        Ok(Struktur { nama, medan, pos })
     }
 
     fn enumerasi(&mut self) -> Result<Enumerasi, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `enum`
         let nama = self.ident("nama enum")?;
         self.harap(Jenis::LBrace, "'{'")?;
         let mut varian = Vec::new();
         while self.lihat().jenis != Jenis::RBrace {
-            varian.push(self.ident("nama varian")?);
+            let pos_varian = posisi(self.lihat());
+            let nama_varian = self.ident("nama varian")?;
+            varian.push(Varian {
+                nama: nama_varian,
+                pos: pos_varian,
+            });
             if self.lihat().jenis == Jenis::Comma {
                 self.maju();
             } else {
@@ -364,12 +466,13 @@ impl<'a> Parser<'a> {
             }
         }
         self.harap(Jenis::RBrace, "'}'")?;
-        Ok(Enumerasi { nama, varian })
+        Ok(Enumerasi { nama, varian, pos })
     }
 
     fn impl_blok(&mut self) -> Result<Impl, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `impl`
-        let untuk = self.ident("nama tipe")?;
+        let untuk = self.nama_tipe("nama tipe")?;
         self.harap(Jenis::LBrace, "'{'")?;
         let mut fungsi = Vec::new();
         while self.lihat().jenis != Jenis::RBrace {
@@ -379,10 +482,11 @@ impl<'a> Parser<'a> {
             fungsi.push(self.fungsi()?);
         }
         self.maju(); // `}`
-        Ok(Impl { untuk, fungsi })
+        Ok(Impl { untuk, fungsi, pos })
     }
 
     fn pernyataan_let(&mut self) -> Result<Pernyataan, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `let`
         let ubah = self.lihat().jenis == Jenis::Mut;
         if ubah {
@@ -391,7 +495,7 @@ impl<'a> Parser<'a> {
         let nama = self.ident("nama variabel")?;
         let tipe = if self.lihat().jenis == Jenis::Colon {
             self.maju();
-            Some(self.ident("nama tipe")?)
+            Some(self.nama_tipe("nama tipe")?)
         } else {
             None
         };
@@ -402,6 +506,7 @@ impl<'a> Parser<'a> {
             ubah,
             tipe,
             nilai,
+            pos,
         })
     }
 
@@ -885,6 +990,17 @@ mod tests {
         Ok(p.fungsi.remove(0).badan)
     }
 
+    fn p0() -> Posisi {
+        Posisi { baris: 0, kolom: 0 }
+    }
+
+    fn tn(x: &str) -> NamaTipe {
+        NamaTipe {
+            nama: x.to_string(),
+            pos: p0(),
+        }
+    }
+
     fn s(x: &str) -> String {
         x.to_string()
     }
@@ -899,6 +1015,7 @@ mod tests {
                 ubah: false,
                 tipe: None,
                 nilai: biner(Op::Tambah, int(1), int(2)),
+                pos: p0(),
             }]
         );
         assert_eq!(b.nilai, None);
@@ -912,8 +1029,9 @@ mod tests {
             vec![Pernyataan::Let {
                 nama: s("n"),
                 ubah: true,
-                tipe: Some(s("i32")),
+                tipe: Some(tn("i32")),
                 nilai: int(5),
+                pos: p0(),
             }]
         );
     }
@@ -967,14 +1085,17 @@ mod tests {
                 param: vec![
                     Param {
                         nama: s("a"),
-                        tipe: s("i32")
+                        tipe: tn("i32"),
+                        pos: p0(),
                     },
                     Param {
                         nama: s("b"),
-                        tipe: s("i32")
+                        tipe: tn("i32"),
+                        pos: p0(),
                     },
                 ],
-                balik: Some(s("i32")),
+                balik: Some(tn("i32")),
+                pos: p0(),
                 badan: Blok {
                     pernyataan: vec![],
                     nilai: Some(Box::new(biner(Op::Tambah, nama("a"), nama("b")))),
@@ -1422,7 +1543,8 @@ mod tests {
     fn medan(n: &str, t: &str) -> Medan {
         Medan {
             nama: n.to_string(),
-            tipe: t.to_string(),
+            tipe: tn(t),
+            pos: p0(),
         }
     }
 
@@ -1434,6 +1556,7 @@ mod tests {
             vec![Struktur {
                 nama: "Titik".to_string(),
                 medan: vec![medan("x", "i32"), medan("y", "i32")],
+                pos: p0(),
             }]
         );
         let p = prog("struct T { a: f64 }\nstruct K {}").unwrap();
@@ -1445,7 +1568,12 @@ mod tests {
     fn enum_dengan_varian_dan_koma_akhir() {
         let p = prog("enum Arah { Atas, Bawah, Kiri, }").unwrap();
         assert_eq!(p.enumerasi[0].nama, "Arah");
-        assert_eq!(p.enumerasi[0].varian, vec!["Atas", "Bawah", "Kiri"]);
+        let v: Vec<&str> = p.enumerasi[0]
+            .varian
+            .iter()
+            .map(|v| v.nama.as_str())
+            .collect();
+        assert_eq!(v, vec!["Atas", "Bawah", "Kiri"]);
         assert!(prog("enum Kosong {}").unwrap().enumerasi[0]
             .varian
             .is_empty());
@@ -1454,7 +1582,7 @@ mod tests {
     #[test]
     fn impl_berisi_fungsi() {
         let p = prog("impl Titik { fn nol() -> i32 { 0 }\nfn satu() -> i32 { 1 } }").unwrap();
-        assert_eq!(p.impls[0].untuk, "Titik");
+        assert_eq!(p.impls[0].untuk.nama, "Titik");
         assert_eq!(p.impls[0].fungsi.len(), 2);
         assert_eq!(p.impls[0].fungsi[1].nama, "satu");
         assert!(prog("impl K {}").unwrap().impls[0].fungsi.is_empty());
@@ -1568,5 +1696,61 @@ mod tests {
         assert_eq!(pos(&parse("for i in 0..3 {}").unwrap()), (1, 1));
         assert_eq!(pos(&parse("return 1").unwrap()), (1, 1));
         assert_eq!(pos(&parse("while a {}").unwrap()), (1, 1));
+    }
+
+    fn pp(p: Posisi) -> (usize, usize) {
+        (p.baris, p.kolom)
+    }
+
+    #[test]
+    fn posisi_fungsi_parameter_dan_tipe_balik() {
+        let p = prog("fn tambah(a: i32, b: i32) -> i32 { a }").unwrap();
+        let f = &p.fungsi[0];
+        assert_eq!(pp(f.pos), (1, 1));
+        assert_eq!(pp(f.param[0].pos), (1, 11));
+        assert_eq!(pp(f.param[0].tipe.pos), (1, 14));
+        assert_eq!(pp(f.param[1].pos), (1, 19));
+        assert_eq!(pp(f.balik.as_ref().unwrap().pos), (1, 30));
+    }
+
+    #[test]
+    fn posisi_let_dan_anotasi_tipe() {
+        let p = prog("fn f() {\n  let mut n: i32 = 5\n}").unwrap();
+        let Pernyataan::Let { pos, tipe, .. } = &p.fungsi[0].badan.pernyataan[0] else {
+            panic!("diharapkan Let");
+        };
+        assert_eq!(pp(*pos), (2, 3));
+        assert_eq!(pp(tipe.as_ref().unwrap().pos), (2, 14));
+    }
+
+    #[test]
+    fn posisi_struct_medan_dan_tipenya() {
+        let p = prog("struct S {\n  x: i32,\n}").unwrap();
+        assert_eq!(pp(p.struktur[0].pos), (1, 1));
+        assert_eq!(pp(p.struktur[0].medan[0].pos), (2, 3));
+        assert_eq!(pp(p.struktur[0].medan[0].tipe.pos), (2, 6));
+    }
+
+    #[test]
+    fn posisi_enum_dan_varian() {
+        let p = prog("enum E {\n  A,\n  B,\n}").unwrap();
+        assert_eq!(pp(p.enumerasi[0].pos), (1, 1));
+        assert_eq!(pp(p.enumerasi[0].varian[0].pos), (2, 3));
+        assert_eq!(pp(p.enumerasi[0].varian[1].pos), (3, 3));
+    }
+
+    #[test]
+    fn posisi_impl_dan_metodenya() {
+        let p = prog("impl S {\n  fn g() {}\n}").unwrap();
+        assert_eq!(pp(p.impls[0].pos), (1, 1));
+        assert_eq!(pp(p.impls[0].untuk.pos), (1, 6));
+        assert_eq!(pp(p.impls[0].fungsi[0].pos), (2, 3));
+    }
+
+    #[test]
+    fn nama_tipe_dan_deklarasi_sama_meski_posisi_beda() {
+        let a = prog("fn f(x: i32) {}").unwrap();
+        let b = prog("\n\nfn f(x:   i32) {}").unwrap();
+        assert_eq!(a, b);
     }
 }
