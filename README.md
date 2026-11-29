@@ -8,7 +8,7 @@ Lontar adalah bahasa pemrograman buatan sendiri: sintaks mirip Rust, tetapi lebi
 
 ## Status
 
-Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, serta deklarasi `struct`, `enum`, `impl`). Pemeriksa tipe baru dimulai (aturan tipe operator); belum ada pemeriksa penuh, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
+Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, serta deklarasi `struct`, `enum`, `impl`). Pemeriksa tipe baru dimulai (aturan tipe operator dan posisi baris:kolom pada seluruh AST); belum ada pemeriksa penuh, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
 
 Detail kemajuan ada di [ROADMAP.md](ROADMAP.md), rancangan bahasa di [SPEC.md](SPEC.md).
 

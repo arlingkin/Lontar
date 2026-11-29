@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0 (fondasi), M1 (lexer), dan M2 (parser lengkap: ekspresi, `let`, blok, `fn`, `if`/`while`/`for`/`return`, penugasan, `struct`/`enum`/`impl`) selesai. M3 (pemeriksa tipe) dimulai: langkah 1 (`src/tipe.rs`, aturan tipe operator) selesai; 86 tes lulus, CI hijau pada f2abf26.
-Keputusan posisi pada AST sudah diambil (lihat Keputusan desain). **Tugas sesi berikutnya: M3 langkah 2 (rincian di Berikutnya #1).**
+M0 (fondasi), M1 (lexer), dan M2 (parser lengkap) selesai. M3 (pemeriksa tipe) berjalan: langkah 1 (`src/tipe.rs`), langkah 2 (posisi pada `Ekspr`), dan langkah 3 (posisi pada deklarasi dan `NamaTipe`) selesai; 97 tes lulus, CI hijau pada 1f21d67.
+Seluruh AST kini berposisi. **Tugas sesi berikutnya: M3 langkah 4 (`src/pemeriksa.rs`, rincian di Berikutnya #1).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -10,7 +10,7 @@ Keputusan posisi pada AST sudah diambil (lihat Keputusan desain). **Tugas sesi b
 - Aturan checklist: setiap perubahan dicatat di sini sebagai `[x]`/`[ ]`; item kode hanya `[x]` jika run CI GitHub Actions untuk commit itu hijau (fmt, build, test; Rust 1.75.0 dan stable). Cargo lokal opsional; CI adalah penentu. Jika CI merah, perbaiki sebelum menambah fitur.
 - Tanpa dependensi eksternal sampai ada kebutuhan nyata. Dependensi baru hanya dengan persetujuan eksplisit; catat alasan di sini dan pin versi eksak.
 - Versi: MSRV Rust 1.75.0 (CI menguji 1.75.0 dan stable); `Cargo.lock` di-commit dan CI memakai `--locked`. `version` di `Cargo.toml` (SemVer 0.x) hanya dinaikkan saat milestone ditutup, di commit tersendiri, bersama pembaruan README dan ROADMAP.
-- Posisi pada AST (diputuskan 2026-11-28): `Posisi { baris, kolom }` = token pertama node. `Ekspr` menjadi struct `{ jenis: JenisEkspr, pos }` dengan `PartialEq` yang mengabaikan `pos` (tes AST lama tetap valid). Deklarasi dan nama tipe berposisi di langkah terpisah. Detail di SPEC.md.
+- Posisi pada AST (diputuskan 2026-11-28): `Posisi { baris, kolom }` = token pertama node. `Ekspr` menjadi struct `{ jenis: JenisEkspr, pos }` dengan `PartialEq` yang mengabaikan `pos` (tes AST lama tetap valid). Deklarasi dan nama tipe juga berposisi (`pos` pada `Let`/`Fungsi`/`Param`/`Medan`/`Struktur`/`Varian`/`Enumerasi`/`Impl`; `NamaTipe { nama, pos }`; `Enumerasi.varian` = `Vec<Varian>`), semua `PartialEq` mengabaikan `pos`. Detail di SPEC.md.
 - Pemeriksa tipe melapor kesalahan pertama saja (`Result<_, Kesalahan>`); pelaporan banyak kesalahan menyusul.
 ## Selesai
 - [x] 2026-11-24: Membuat SPEC.md awal dan roadmap proyek.
@@ -29,24 +29,26 @@ Keputusan posisi pada AST sudah diambil (lihat Keputusan desain). **Tugas sesi b
 - [x] 2026-11-26: Ikon proyek `icon.png` (512x512) dan ditampilkan rata tengah di bagian atas `README.md`.
 - [x] 2026-11-27: M3 langkah 1: `src/tipe.rs` (`Tipe` = `Int`/`Float`/`Bool`/`Unit`; `dari_nama`; `tipe_biner`, `tipe_negasi`, `tipe_tidak`), aturan di SPEC.md. 8 tes baru; 86 tes lulus, fmt bersih, 0 warning; CI hijau pada f2abf26.
 - [x] 2026-11-28: Serah-terima sesi: keputusan posisi AST, rincian M3 langkah 2, peta jalan sampai selesai (ROADMAP.md); rancangan posisi AST dan pemeriksa tipe (SPEC.md); RITUAL SESI wajib awal/akhir, aturan dependensi dan versi (CLAUDE.md). Hanya dokumen; kode tidak berubah.
+- [x] 2026-11-29: M3 langkah 2: `Posisi { baris, kolom }`, `Ekspr` menjadi `struct { jenis: JenisEkspr, pos }` dengan `PartialEq` mengabaikan `pos`; parser mengisi posisi token pertama tiap node (kurung: `(`). 5 tes posisi baru; 91 tes lulus, fmt bersih, 0 warning; CI hijau pada bdb2a0a.
+- [x] 2026-11-29: M3 langkah 3: `pos` pada `Pernyataan::Let`, `Fungsi`, `Param`, `Medan`, `Struktur`, `Varian` (baru; `Enumerasi.varian` kini `Vec<Varian>`), `Enumerasi`, `Impl`; nama tipe menjadi `NamaTipe { nama, pos }`. 6 tes baru; 97 tes lulus, fmt bersih, 0 warning; CI hijau pada 1f21d67.
 ## Berikutnya
-1. **M3 langkah 2: posisi pada `Ekspr`** (tugas sesi depan, ambil apa adanya)
-   - Tujuan: tiap node ekspresi tahu baris:kolom token pertamanya, agar pemeriksa tipe bisa melapor `kesalahan di baris B, kolom K`.
-   - Berkas: `src/parser.rs` (utama); perbarui SPEC.md (bagian Posisi pada AST) dan README.md (daftar kode).
+1. **M3 langkah 4: `src/pemeriksa.rs` (lingkungan dan ekspresi dasar)** (tugas sesi depan, ambil apa adanya)
+   - Tujuan: `periksa_ekspr(&Ekspr, &mut Lingkungan) -> Result<Tipe, Kesalahan>` untuk literal, nama, operator, blok, dan `let`, dengan kesalahan berposisi.
+   - Berkas: `src/pemeriksa.rs` (baru), `src/lib.rs` (`pub mod pemeriksa;`); perbarui SPEC.md (bagian Pemeriksa tipe: tandai yang sudah ada) dan README.md (daftar kode).
    - Langkah:
-     1. Tambah `pub struct Posisi { pub baris: usize, pub kolom: usize }` (derive Debug, Clone, Copy, PartialEq, Eq).
-     2. Ubah `pub enum Ekspr` menjadi `pub enum JenisEkspr` (isi tidak berubah); buat `pub struct Ekspr { pub jenis: JenisEkspr, pub pos: Posisi }` dengan `PartialEq` manual yang hanya membandingkan `jenis`. Anak node (`Box<Ekspr>`, `Vec<Ekspr>`, `Blok.nilai`) tetap bertipe `Ekspr`.
-     3. Parser mengisi `pos` = posisi token pertama node (`Biner`: token pertama operan kiri). Perilaku parsing tidak boleh berubah.
-     4. Sesuaikan pemakaian `Ekspr::X(...)`: sekitar 19 titik di implementasi dan 34 di tes (64 tes parser). Cara hemat: ubah helper tes (`nama`, `int`, `biner`, dst.) agar membungkus `Posisi` kosong; tambah helper `ekspr(jenis)` untuk situs lain.
-     5. Tambah minimal 4 tes posisi: `a + b` pada (1,1); argumen `f(x)` pada kolom yang benar; ekspresi di baris ke-2 blok; `if` bersarang.
-   - Selesai bila: semua tes lama lulus tanpa mengubah ekspektasi, tes posisi lulus, `cargo fmt --check` bersih, 0 warning, CI hijau; SPEC.md dan README.md cocok dengan kenyataan.
-   - Awas: jangan menambah `pos` ke deklarasi atau nama tipe di langkah ini (itu langkah 3); jangan mengubah `src/tipe.rs`.
-2. M3 langkah 3: posisi pada deklarasi (`Pernyataan::Let`, `Param`, `Fungsi`, nama/medan/varian `struct`/`enum`/`impl`) dan nama tipe (`tipe: String` menjadi `NamaTipe { nama, pos }`, `PartialEq` mengabaikan `pos`).
-3. M3 langkah 4: `src/pemeriksa.rs` dengan `Lingkungan` (lingkup variabel) dan `periksa_ekspr`: literal, nama (`nama 'x' belum didefinisikan`), operator (pakai `tipe.rs`), blok, `let` (anotasi tipe). Kesalahan berposisi.
-4. M3 langkah 5: kontrol alur: `if`/`else`, `while`, `for` + rentang, `return`, penugasan (variabel harus `mut`).
-5. M3 langkah 6: fungsi dan panggilan (jumlah dan tipe argumen, tipe balik) dan `periksa_program(&Program) -> Result<(), Kesalahan>`.
+     1. `Lingkungan`: tumpukan lingkup `Vec<HashMap<String, (Tipe, bool)>>` (`std` saja) dengan `masuk()`, `keluar()`, `definisikan(nama, tipe, ubah)`, `cari(nama) -> Option<(Tipe, bool)>` (lingkup terdalam dulu; bayangan boleh).
+     2. `periksa_ekspr`: `Int`/`Float`/`Bool` = tipenya; `Nama` = `cari` atau `nama 'x' belum didefinisikan` di `e.pos`; `Negasi`/`Tidak`/`Biner` memakai `tipe_negasi`/`tipe_tidak`/`tipe_biner` (`Err(String)` dibungkus `Kesalahan::baru(pesan, pos.baris, pos.kolom)` di posisi node).
+     3. `Blok`: `masuk()`; `Pernyataan::Let`: periksa nilai; anotasi lewat `Tipe::dari_nama` (`tipe 'Foo' tidak dikenal` di `NamaTipe.pos`); anotasi beda dengan tipe nilai = kesalahan di posisi nilai; `definisikan`; `Ekspresi`: periksa; hasil blok = tipe nilai akhir atau `Tipe::Unit`; `keluar()`.
+     4. Jenis lain (`Panggil`, `Jika`, `Selama`, `Untuk`, `Rentang`, `Balik`, `Tugas`) sementara mengembalikan kesalahan `belum didukung oleh pemeriksa` di posisinya (diganti di langkah 5-6).
+     5. Tes per aturan (minimal 8): tiap literal, nama tak ada, bayangan, operator valid/tidak valid dengan posisi, `let` beranotasi cocok/beda/tak dikenal, lingkup blok (variabel tidak bocor), blok kosong = `Unit`.
+   - Selesai bila: semua tes lama lulus, tes baru lulus, `cargo fmt --check` bersih, 0 warning, CI hijau; SPEC.md dan README.md cocok dengan kenyataan.
+   - Awas: kesalahan pertama saja; jangan mengubah parser atau `src/tipe.rs`; belum ada penugasan/`mut` (langkah 5).
+2. M3 langkah 5: kontrol alur: `if`/`else`, `while`, `for` + rentang, `return`, penugasan (variabel harus `mut`).
+3. M3 langkah 6: fungsi dan panggilan (jumlah dan tipe argumen, tipe balik) dan `periksa_program(&Program) -> Result<(), Kesalahan>`.
+4. M3 langkah 7: tipe pengguna (`struct`/`enum`/`impl`) di pemeriksa.
+5. M2b: lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata (sebelum M5).
 ## Peta jalan sampai selesai
-- M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 7: tipe pengguna (`struct`/`enum`/`impl`).
+- M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7: lihat Berikutnya; langkah 7 = tipe pengguna (`struct`/`enum`/`impl`).
 - M2b (susulan, sebelum M5): lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata; tiap fitur dengan tes dan SPEC.
 - M4 IR: `src/ir.rs` dan `turunkan(&Program) -> Ir`; putuskan di awal apakah memakai AST berketik; selesai bila program contoh diturunkan dan format IR terdokumentasi di SPEC.md.
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
