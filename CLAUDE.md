@@ -90,7 +90,7 @@ Peta milestone: M0 kerangka repo (selesai); M1 lexer (selesai); M2 parser
 (ekspresi, let, blok, fn, operator logika, panggilan, if/while/for/return/penugasan,
 struct/enum/impl tingkat atas; selesai); M3 pemeriksa tipe (langkah 1: aturan
 tipe operator di src/tipe.rs dan langkah 2-3: posisi pada seluruh AST, selesai;
-langkah 4+: src/pemeriksa.rs, lihat ROADMAP); M2b susulan (string, `.`, match) sebelum M5;
+langkah 4: src/pemeriksa.rs ekspresi dasar, selesai; langkah 5+: lihat ROADMAP); M2b susulan (string, `.`, match) sebelum M5;
 M4 IR; M5 backend JS; M6 struct/enum/match; M7 backend Python lalu C; M8 CLI,
 stdlib mini, playground.
 ROADMAP.md di repo adalah sumber kebenaran. Perbarui di commit yang sama dengan
