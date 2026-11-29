@@ -1,4 +1,5 @@
-//! Lexer Lontar: mengubah teks sumber menjadi daftar token berposisi.
+//! Lexer Lontar: mengubah teks sumber menjadi daftar token berposisi (angka, string, char,
+//! nama, kata kunci, operator, komentar `//` dan `/* */`).
 //! Baris dan kolom dimulai dari 1; kolom dihitung per karakter.
 
 use crate::kesalahan::Kesalahan;
@@ -8,6 +9,8 @@ pub enum Jenis {
     // Literal dan nama
     Int(i64),
     Float(f64),
+    Str(String),
+    Char(char),
     Ident(String),
     // Kata kunci
     Fn,
@@ -145,7 +148,21 @@ impl Lexer {
         }
     }
 
-    fn lewati_spasi_dan_komentar(&mut self) {
+    /// Komentar blok `/* .. */` (tanpa nesting); tak ditutup = kesalahan di posisi `/*`.
+    fn lewati_komentar_blok(&mut self) -> Result<(), Kesalahan> {
+        let (baris, kolom) = (self.baris, self.kolom);
+        self.maju();
+        self.maju();
+        loop {
+            match self.maju() {
+                None => return Err(Kesalahan::baru("komentar blok tidak ditutup", baris, kolom)),
+                Some('*') if self.cocok('/') => return Ok(()),
+                Some(_) => {}
+            }
+        }
+    }
+
+    fn lewati_spasi_dan_komentar(&mut self) -> Result<(), Kesalahan> {
         loop {
             match self.lihat() {
                 Some(c) if c.is_whitespace() => {
@@ -156,13 +173,103 @@ impl Lexer {
                         self.maju();
                     }
                 }
+                Some('/') if self.lihat_ke(1) == Some('*') => self.lewati_komentar_blok()?,
                 _ => break,
+            }
+        }
+        Ok(())
+    }
+
+    /// Escape setelah `\`: `\n \t \r \0 \\ \" \'`; posisi kesalahan = `\`.
+    fn escape(&mut self) -> Result<char, Kesalahan> {
+        let (baris, kolom) = (self.baris, self.kolom);
+        self.maju();
+        let hasil = match self.lihat() {
+            Some('n') => '\n',
+            Some('t') => '\t',
+            Some('r') => '\r',
+            Some('0') => '\0',
+            Some('\\') => '\\',
+            Some('"') => '"',
+            Some('\'') => '\'',
+            Some(c) => {
+                return Err(Kesalahan::baru(
+                    format!("escape '\\{}' tidak dikenal", c),
+                    baris,
+                    kolom,
+                ))
+            }
+            None => unreachable!("pemanggil memastikan ada karakter setelah '\\'"),
+        };
+        self.maju();
+        Ok(hasil)
+    }
+
+    /// Setelah `\` tidak ada karakter lain di baris yang sama (akhir berkas atau baris baru).
+    fn escape_terputus(&self) -> bool {
+        matches!(self.lihat_ke(1), None | Some('\n'))
+    }
+
+    /// Literal string `"..."` (satu baris); `(baris, kolom)` = tanda kutip pembuka.
+    fn teks(&mut self, baris: usize, kolom: usize) -> Result<Jenis, Kesalahan> {
+        self.maju();
+        let mut isi = String::new();
+        loop {
+            match self.lihat() {
+                None | Some('\n') => {
+                    return Err(Kesalahan::baru("string tidak ditutup", baris, kolom))
+                }
+                Some('\\') if self.escape_terputus() => {
+                    return Err(Kesalahan::baru("string tidak ditutup", baris, kolom))
+                }
+                Some('"') => {
+                    self.maju();
+                    return Ok(Jenis::Str(isi));
+                }
+                Some('\\') => isi.push(self.escape()?),
+                Some(c) => {
+                    isi.push(c);
+                    self.maju();
+                }
             }
         }
     }
 
+    /// Literal char `'a'` (tepat satu karakter, boleh escape).
+    fn karakter(&mut self, baris: usize, kolom: usize) -> Result<Jenis, Kesalahan> {
+        self.maju();
+        let tak_ditutup = || Kesalahan::baru("char tidak ditutup", baris, kolom);
+        let ch = match self.lihat() {
+            None | Some('\n') => return Err(tak_ditutup()),
+            Some('\'') => {
+                return Err(Kesalahan::baru(
+                    "char kosong tidak diperbolehkan",
+                    baris,
+                    kolom,
+                ))
+            }
+            Some('\\') if self.escape_terputus() => return Err(tak_ditutup()),
+            Some('\\') => self.escape()?,
+            Some(c) => {
+                self.maju();
+                c
+            }
+        };
+        if self.cocok('\'') {
+            return Ok(Jenis::Char(ch));
+        }
+        match self.lihat() {
+            None | Some('\n') => Err(tak_ditutup()),
+            Some(_) => Err(Kesalahan::baru(
+                "char hanya boleh satu karakter",
+                baris,
+                kolom,
+            )),
+        }
+    }
+
     fn token_berikut(&mut self) -> Result<Token, Kesalahan> {
-        self.lewati_spasi_dan_komentar();
+        self.lewati_spasi_dan_komentar()?;
         let (baris, kolom) = (self.baris, self.kolom);
         let buat = |jenis: Jenis| Token {
             jenis,
@@ -178,6 +285,12 @@ impl Lexer {
         }
         if c.is_alphabetic() || c == '_' {
             return Ok(buat(self.nama()));
+        }
+        if c == '"' {
+            return Ok(buat(self.teks(baris, kolom)?));
+        }
+        if c == '\'' {
+            return Ok(buat(self.karakter(baris, kolom)?));
         }
         self.maju();
         let jenis = match c {
@@ -235,9 +348,18 @@ impl Lexer {
     }
 
     fn ambil_digit(&mut self, teks: &mut String) {
-        while let Some(c) = self.lihat().filter(|c| c.is_ascii_digit()) {
-            teks.push(c);
-            self.maju();
+        // `_` hanya sah di antara dua digit (`1_000`); selain itu angka berhenti di sana.
+        loop {
+            match self.lihat() {
+                Some(c) if c.is_ascii_digit() => {
+                    teks.push(c);
+                    self.maju();
+                }
+                Some('_') if self.lihat_ke(1).is_some_and(|d| d.is_ascii_digit()) => {
+                    self.maju();
+                }
+                _ => break,
+            }
         }
     }
 
@@ -501,6 +623,153 @@ mod tests {
         assert_eq!(
             k,
             Kesalahan::baru("angka tidak boleh langsung diikuti 'a'", 1, 3)
+        );
+    }
+
+    fn galat(sumber: &str) -> (String, usize, usize) {
+        let k = tokenisasi(sumber).unwrap_err();
+        (k.pesan, k.baris, k.kolom)
+    }
+
+    fn str(s: &str) -> Jenis {
+        Jenis::Str(s.to_string())
+    }
+
+    #[test]
+    fn string_dan_posisinya() {
+        assert_eq!(jenis(r#""ab""#), vec![str("ab"), Jenis::Eof]);
+        assert_eq!(jenis(r#""""#), vec![str(""), Jenis::Eof]);
+        assert_eq!(jenis(r#""a b // c""#), vec![str("a b // c"), Jenis::Eof]);
+        let t = tokenisasi(r#"let s = "hi""#).unwrap();
+        assert_eq!(
+            (t[3].jenis.clone(), t[3].baris, t[3].kolom),
+            (str("hi"), 1, 9)
+        );
+    }
+
+    #[test]
+    fn escape_pada_string() {
+        assert_eq!(
+            jenis(r#""a\n\t\r\0\\\"\'""#),
+            vec![str("a\n\t\r\0\\\"'"), Jenis::Eof]
+        );
+        assert_eq!(
+            galat(r#""a\qb""#),
+            ("escape '\\q' tidak dikenal".to_string(), 1, 3)
+        );
+    }
+
+    #[test]
+    fn string_tidak_ditutup() {
+        let pesan = "string tidak ditutup".to_string();
+        assert_eq!(galat("x = \"abc"), (pesan.clone(), 1, 5));
+        assert_eq!(galat("\"ab\ncd\""), (pesan.clone(), 1, 1));
+        assert_eq!(galat("\"ab\\"), (pesan.clone(), 1, 1));
+        assert_eq!(galat("\"ab\\\ncd\""), (pesan, 1, 1));
+    }
+
+    #[test]
+    fn char_dan_escape() {
+        assert_eq!(jenis("'a'"), vec![Jenis::Char('a'), Jenis::Eof]);
+        assert_eq!(jenis("'é'"), vec![Jenis::Char('é'), Jenis::Eof]);
+        assert_eq!(jenis(r#"'"'"#), vec![Jenis::Char('"'), Jenis::Eof]);
+        assert_eq!(
+            jenis(r"'\n' '\''"),
+            vec![Jenis::Char('\n'), Jenis::Char('\''), Jenis::Eof]
+        );
+        let t = tokenisasi("1 'x'").unwrap();
+        assert_eq!((t[1].baris, t[1].kolom), (1, 3));
+    }
+
+    #[test]
+    fn kesalahan_char() {
+        assert_eq!(
+            galat("''"),
+            ("char kosong tidak diperbolehkan".to_string(), 1, 1)
+        );
+        assert_eq!(
+            galat("'ab'"),
+            ("char hanya boleh satu karakter".to_string(), 1, 1)
+        );
+        assert_eq!(galat("'a"), ("char tidak ditutup".to_string(), 1, 1));
+        assert_eq!(galat("'a\n'"), ("char tidak ditutup".to_string(), 1, 1));
+        assert_eq!(
+            galat("  '\\q'"),
+            ("escape '\\q' tidak dikenal".to_string(), 1, 4)
+        );
+    }
+
+    #[test]
+    fn komentar_blok_lintas_baris_menjaga_posisi() {
+        let t = tokenisasi("1 /* a\nb */ 2").unwrap();
+        assert_eq!(t[0].jenis, Jenis::Int(1));
+        assert_eq!(
+            (t[1].jenis.clone(), t[1].baris, t[1].kolom),
+            (Jenis::Int(2), 2, 6)
+        );
+        assert_eq!(jenis("/* x */"), vec![Jenis::Eof]);
+        assert_eq!(jenis("/**/ 7"), vec![Jenis::Int(7), Jenis::Eof]);
+    }
+
+    #[test]
+    fn komentar_blok_tanpa_nesting() {
+        assert_eq!(jenis("/*/ */ 1"), vec![Jenis::Int(1), Jenis::Eof]);
+        assert_eq!(jenis("/* /* */ 5"), vec![Jenis::Int(5), Jenis::Eof]);
+    }
+
+    #[test]
+    fn komentar_blok_tidak_ditutup() {
+        let pesan = "komentar blok tidak ditutup".to_string();
+        assert_eq!(galat("/* x"), (pesan.clone(), 1, 1));
+        assert_eq!(galat("a\n  /* x\ny *"), (pesan, 2, 3));
+    }
+
+    #[test]
+    fn garis_miring_dan_komentar_baris_tidak_terganggu() {
+        assert_eq!(
+            jenis("a / b // c\n/ d"),
+            vec![
+                ident("a"),
+                Jenis::Slash,
+                ident("b"),
+                Jenis::Slash,
+                ident("d"),
+                Jenis::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn pemisah_angka() {
+        assert_eq!(jenis("1_000"), vec![Jenis::Int(1000), Jenis::Eof]);
+        assert_eq!(jenis("1_0.2_5"), vec![Jenis::Float(10.25), Jenis::Eof]);
+        assert_eq!(
+            jenis("1_0..2_0"),
+            vec![Jenis::Int(10), Jenis::DotDot, Jenis::Int(20), Jenis::Eof]
+        );
+        assert_eq!(jenis("_1"), vec![ident("_1"), Jenis::Eof]);
+    }
+
+    #[test]
+    fn pemisah_angka_salah() {
+        let pesan = "angka tidak boleh langsung diikuti '_'".to_string();
+        assert_eq!(galat("1_"), (pesan.clone(), 1, 2));
+        assert_eq!(galat("1__0"), (pesan, 1, 2));
+    }
+
+    #[test]
+    fn tanda_kutip_tidak_mengubah_token_lain() {
+        assert_eq!(
+            jenis(r#"f("a", 'b')"#),
+            vec![
+                ident("f"),
+                Jenis::LParen,
+                str("a"),
+                Jenis::Comma,
+                Jenis::Char('b'),
+                Jenis::RParen,
+                Jenis::Eof
+            ]
         );
     }
 }

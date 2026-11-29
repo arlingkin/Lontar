@@ -45,8 +45,14 @@ Tipe saat ini hanya nama sederhana (mis. `i32`). Operator biner asosiatif kiri.
 ## Aturan titik koma opsional
 Pernyataan berakhir di `;`, di `}`, atau saat token berikutnya berada di baris lebih baru. Dua pernyataan dalam satu baris wajib dipisah `;`. `(` hanya memulai panggilan jika satu baris dengan token sebelumnya. Operator biner tetap melanjutkan ekspresi lintas baris. `return` tanpa nilai jika diikuti `;`, `}`, `)`, `,`, akhir berkas, atau baris baru; `else` boleh di baris baru setelah `}`.
 
+## Lexer: string, char, komentar blok, pemisah angka
+- String `"..."` (`Jenis::Str`) dan char `'a'` (`Jenis::Char`, tepat satu karakter) dalam satu baris. Escape: `\n \t \r \0 \\ \" \'`; escape lain ditolak di posisi `\`.
+- Komentar blok `/* .. */` tanpa nesting (berakhir di `*/` pertama) dan boleh lintas baris; `//` tetap komentar baris.
+- Pemisah angka: `1_000`, `1_0.2_5`; `_` hanya sah di antara dua digit (`1_` dan `1__0` ditolak). `_1` tetap identifier.
+- Kesalahan berposisi: `string tidak ditutup`, `char tidak ditutup`, `char kosong tidak diperbolehkan`, `char hanya boleh satu karakter` (di tanda kutip pembuka), `komentar blok tidak ditutup` (di `/*`), `escape '\q' tidak dikenal`.
+
 ## Belum didukung
-penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `match`, varian enum berdata, `self`/metode dengan penerima, akses `.`, string dan char, tipe majemuk (`&T`, generik).
+penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `match`, varian enum berdata, `self`/metode dengan penerima, akses `.`, string dan char (lexer sudah mengenalnya; parser belum), tipe majemuk (`&T`, generik).
 
 ## Tipe (M3, cakupan awal)
 Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32`, `f64`), `Bool`, dan `()` (unit). Pembedaan ukuran bilangan menyusul. Tipe pengguna: nama `struct`/`enum` menjadi `Tipe::Nama(nama)`; dua tipe pengguna sama bila namanya sama.
