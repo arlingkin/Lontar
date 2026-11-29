@@ -60,8 +60,8 @@ Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32
 | `!e` | `Bool` | `Bool` |
 Tidak ada konversi implisit (`1 + 2.0` ditolak). Aturan ini ada di `src/tipe.rs`.
 
-## Posisi pada AST (rancangan, sudah diputuskan; belum diimplementasi)
-`Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` menjadi `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. Langkah 2 mengerjakan `Ekspr`; langkah 3 mengerjakan deklarasi (`let`, parameter, fungsi, `struct`/`enum`/`impl`) dan nama tipe (`NamaTipe { nama, pos }`).
+## Posisi pada AST (`Ekspr` sudah berposisi; deklarasi dan nama tipe belum)
+`Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` adalah `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. `Biner`, `Panggil`, `Tugas`, dan `Rentang` berposisi token pertama operan/fungsi/sasaran kiri; `Negasi`/`Tidak` pada `-`/`!`; ekspresi berkurung pada `(`; `Jika`/`Selama`/`Untuk`/`Balik` pada kata kuncinya; `else { .. }` pada `{`. Langkah 3 (belum) mengerjakan deklarasi (`let`, parameter, fungsi, `struct`/`enum`/`impl`) dan nama tipe (`NamaTipe { nama, pos }`).
 
 ## Pemeriksa tipe (rancangan; belum diimplementasi)
 API di `src/pemeriksa.rs`: `periksa_program(&Program) -> Result<(), Kesalahan>`, melapor kesalahan pertama. Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:

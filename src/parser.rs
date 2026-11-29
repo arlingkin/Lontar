@@ -1,7 +1,8 @@
 //! Parser Lontar (M2): ekspresi (literal, nama, operator, kurung, blok,
 //! panggilan fungsi, `if`/`else`, `while`, `for x in a..b`, `return`,
 //! penugasan `x = e`), pernyataan `let`, dan deklarasi tingkat atas `fn`,
-//! `struct`, `enum` (varian tanpa data), `impl`. Penugasan berasosiasi kanan
+//! `struct`, `enum` (varian tanpa data), `impl`. Tiap `Ekspr` membawa `Posisi`
+//! token pertamanya (`(` untuk ekspresi berkurung). Penugasan berasosiasi kanan
 //! dan terendah; rentang `a..b`/`a..=b` (tanpa rantai) tepat di atasnya.
 //! Presedensi dari terendah: `||`, `&&`, perbandingan, `+ -`, `* / %`,
 //! unary (`-`, `!`), panggilan, primer. `(` hanya memulai panggilan jika satu
@@ -29,8 +30,41 @@ pub enum Op {
     Atau,
 }
 
+/// Posisi sumber (mulai dari 1, kolom per karakter, sama dengan lexer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Posisi {
+    pub baris: usize,
+    pub kolom: usize,
+}
+
+/// Node ekspresi: `jenis` + posisi token pertamanya. `PartialEq` mengabaikan `pos`.
+#[derive(Debug, Clone)]
+pub struct Ekspr {
+    pub jenis: JenisEkspr,
+    pub pos: Posisi,
+}
+
+impl Ekspr {
+    pub fn baru(jenis: JenisEkspr, pos: Posisi) -> Self {
+        Ekspr { jenis, pos }
+    }
+}
+
+impl PartialEq for Ekspr {
+    fn eq(&self, lain: &Self) -> bool {
+        self.jenis == lain.jenis
+    }
+}
+
+fn posisi(t: &Token) -> Posisi {
+    Posisi {
+        baris: t.baris,
+        kolom: t.kolom,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ekspr {
+pub enum JenisEkspr {
     Int(i64),
     Float(f64),
     Bool(bool),
@@ -70,7 +104,7 @@ pub enum Ekspr {
         termasuk: bool,
     },
     Balik(Option<Box<Ekspr>>),
-    /// `sasaran = nilai`; saat ini sasaran selalu `Ekspr::Nama`.
+    /// `sasaran = nilai`; saat ini sasaran selalu `JenisEkspr::Nama`.
     Tugas {
         sasaran: Box<Ekspr>,
         nilai: Box<Ekspr>,
@@ -416,7 +450,7 @@ impl<'a> Parser<'a> {
         if self.lihat().jenis != Jenis::Assign {
             return Ok(kiri);
         }
-        if !matches!(kiri, Ekspr::Nama(_)) {
+        if !matches!(kiri.jenis, JenisEkspr::Nama(_)) {
             return Err(Kesalahan::baru(
                 "sasaran penugasan harus berupa nama",
                 awal.baris,
@@ -425,10 +459,14 @@ impl<'a> Parser<'a> {
         }
         self.maju();
         let nilai = self.ekspr()?;
-        Ok(Ekspr::Tugas {
-            sasaran: Box::new(kiri),
-            nilai: Box::new(nilai),
-        })
+        let pos = kiri.pos;
+        Ok(Ekspr::baru(
+            JenisEkspr::Tugas {
+                sasaran: Box::new(kiri),
+                nilai: Box::new(nilai),
+            },
+            pos,
+        ))
     }
 
     /// `a..b` atau `a..=b`; tidak bisa dirantai (`a..b..c` ditolak oleh pemanggil).
@@ -441,20 +479,25 @@ impl<'a> Parser<'a> {
         };
         self.maju();
         let akhir = self.atau()?;
-        Ok(Ekspr::Rentang {
-            awal: Box::new(awal),
-            akhir: Box::new(akhir),
-            termasuk,
-        })
+        let pos = awal.pos;
+        Ok(Ekspr::baru(
+            JenisEkspr::Rentang {
+                awal: Box::new(awal),
+                akhir: Box::new(akhir),
+                termasuk,
+            },
+            pos,
+        ))
     }
 
     fn untuk(&mut self) -> Result<Ekspr, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `for`
         let nama = self.ident("nama variabel")?;
         self.harap(Jenis::In, "'in'")?;
         let iter = Box::new(self.ekspr()?);
         let badan = self.blok()?;
-        Ok(Ekspr::Untuk { nama, iter, badan })
+        Ok(Ekspr::baru(JenisEkspr::Untuk { nama, iter, badan }, pos))
     }
 
     /// `return [e]`: nilai dilewati jika token berikutnya `;`, `}`, `)`, `,`,
@@ -473,10 +516,11 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        Ok(Ekspr::Balik(nilai))
+        Ok(Ekspr::baru(JenisEkspr::Balik(nilai), posisi(kata)))
     }
 
     fn jika(&mut self) -> Result<Ekspr, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `if`
         let syarat = Box::new(self.ekspr()?);
         let maka = self.blok()?;
@@ -485,23 +529,29 @@ impl<'a> Parser<'a> {
             if self.lihat().jenis == Jenis::If {
                 Some(Box::new(self.jika()?))
             } else {
-                Some(Box::new(Ekspr::Blok(self.blok()?)))
+                let pos_blok = posisi(self.lihat());
+                let b = self.blok()?;
+                Some(Box::new(Ekspr::baru(JenisEkspr::Blok(b), pos_blok)))
             }
         } else {
             None
         };
-        Ok(Ekspr::Jika {
-            syarat,
-            maka,
-            lainnya,
-        })
+        Ok(Ekspr::baru(
+            JenisEkspr::Jika {
+                syarat,
+                maka,
+                lainnya,
+            },
+            pos,
+        ))
     }
 
     fn selama(&mut self) -> Result<Ekspr, Kesalahan> {
+        let pos = posisi(self.lihat());
         self.maju(); // `while`
         let syarat = Box::new(self.ekspr()?);
         let badan = self.blok()?;
-        Ok(Ekspr::Selama { syarat, badan })
+        Ok(Ekspr::baru(JenisEkspr::Selama { syarat, badan }, pos))
     }
 
     fn atau(&mut self) -> Result<Ekspr, Kesalahan> {
@@ -555,21 +605,23 @@ impl<'a> Parser<'a> {
     }
 
     fn unary(&mut self) -> Result<Ekspr, Kesalahan> {
-        if self.lihat().jenis == Jenis::Minus {
+        let t = self.lihat();
+        if t.jenis == Jenis::Minus {
             self.maju();
             let e = self.unary()?;
-            return Ok(Ekspr::Negasi(Box::new(e)));
+            return Ok(Ekspr::baru(JenisEkspr::Negasi(Box::new(e)), posisi(t)));
         }
-        if self.lihat().jenis == Jenis::Bang {
+        if t.jenis == Jenis::Bang {
             self.maju();
             let e = self.unary()?;
-            return Ok(Ekspr::Tidak(Box::new(e)));
+            return Ok(Ekspr::baru(JenisEkspr::Tidak(Box::new(e)), posisi(t)));
         }
         self.panggilan()
     }
 
     fn panggilan(&mut self) -> Result<Ekspr, Kesalahan> {
         let mut e = self.primer()?;
+        let pos = e.pos;
         while self.lihat().jenis == Jenis::LParen && self.lihat().baris == self.sebelumnya().baris {
             self.maju();
             let mut arg = Vec::new();
@@ -582,32 +634,36 @@ impl<'a> Parser<'a> {
                 }
             }
             self.harap(Jenis::RParen, "')'")?;
-            e = Ekspr::Panggil {
-                fungsi: Box::new(e),
-                arg,
-            };
+            e = Ekspr::baru(
+                JenisEkspr::Panggil {
+                    fungsi: Box::new(e),
+                    arg,
+                },
+                pos,
+            );
         }
         Ok(e)
     }
 
     fn primer(&mut self) -> Result<Ekspr, Kesalahan> {
         let t = self.lihat();
-        let e = match &t.jenis {
-            Jenis::Int(n) => Ekspr::Int(*n),
-            Jenis::Float(f) => Ekspr::Float(*f),
-            Jenis::True => Ekspr::Bool(true),
-            Jenis::False => Ekspr::Bool(false),
-            Jenis::Ident(s) => Ekspr::Nama(s.clone()),
+        let pos = posisi(t);
+        let jenis = match &t.jenis {
+            Jenis::Int(n) => JenisEkspr::Int(*n),
+            Jenis::Float(f) => JenisEkspr::Float(*f),
+            Jenis::True => JenisEkspr::Bool(true),
+            Jenis::False => JenisEkspr::Bool(false),
+            Jenis::Ident(s) => JenisEkspr::Nama(s.clone()),
             Jenis::LBrace => {
                 let b = self.blok()?;
-                return Ok(Ekspr::Blok(b));
+                return Ok(Ekspr::baru(JenisEkspr::Blok(b), pos));
             }
             Jenis::If => return self.jika(),
             Jenis::While => return self.selama(),
             Jenis::For => return self.untuk(),
             Jenis::LParen => {
                 self.maju();
-                let e = self.ekspr()?;
+                let mut e = self.ekspr()?;
                 let tutup = self.lihat();
                 if tutup.jenis != Jenis::RParen {
                     return Err(Kesalahan::baru(
@@ -617,6 +673,7 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 self.maju();
+                e.pos = pos;
                 return Ok(e);
             }
             _ => {
@@ -628,16 +685,20 @@ impl<'a> Parser<'a> {
             }
         };
         self.maju();
-        Ok(e)
+        Ok(Ekspr::baru(jenis, pos))
     }
 }
 
 fn biner(op: Op, kiri: Ekspr, kanan: Ekspr) -> Ekspr {
-    Ekspr::Biner {
-        op,
-        kiri: Box::new(kiri),
-        kanan: Box::new(kanan),
-    }
+    let pos = kiri.pos;
+    Ekspr::baru(
+        JenisEkspr::Biner {
+            op,
+            kiri: Box::new(kiri),
+            kanan: Box::new(kanan),
+        },
+        pos,
+    )
 }
 
 fn op_banding(j: &Jenis) -> Option<Op> {
@@ -717,17 +778,21 @@ mod tests {
     use super::*;
     use crate::lexer::tokenisasi;
 
+    fn ekspr(jenis: JenisEkspr) -> Ekspr {
+        Ekspr::baru(jenis, Posisi { baris: 0, kolom: 0 })
+    }
+
     fn parse(s: &str) -> Result<Ekspr, Kesalahan> {
         let t = tokenisasi(s)?;
         parse_ekspr(&t)
     }
 
     fn nama(s: &str) -> Ekspr {
-        Ekspr::Nama(s.to_string())
+        ekspr(JenisEkspr::Nama(s.to_string()))
     }
 
     fn int(n: i64) -> Ekspr {
-        Ekspr::Int(n)
+        ekspr(JenisEkspr::Int(n))
     }
 
     #[test]
@@ -763,7 +828,11 @@ mod tests {
     fn negasi_unary_lebih_kuat_dari_kali() {
         assert_eq!(
             parse("-x * 2").unwrap(),
-            biner(Op::Kali, Ekspr::Negasi(Box::new(nama("x"))), int(2))
+            biner(
+                Op::Kali,
+                ekspr(JenisEkspr::Negasi(Box::new(nama("x")))),
+                int(2)
+            )
         );
     }
 
@@ -781,8 +850,8 @@ mod tests {
 
     #[test]
     fn literal_float_dan_bool() {
-        assert_eq!(parse("2.5").unwrap(), Ekspr::Float(2.5));
-        assert_eq!(parse("true").unwrap(), Ekspr::Bool(true));
+        assert_eq!(parse("2.5").unwrap(), ekspr(JenisEkspr::Float(2.5)));
+        assert_eq!(parse("true").unwrap(), ekspr(JenisEkspr::Bool(true)));
     }
 
     #[test]
@@ -881,10 +950,10 @@ mod tests {
     fn blok_sebagai_ekspresi() {
         assert_eq!(
             parse("{ 1 }").unwrap(),
-            Ekspr::Blok(Blok {
+            ekspr(JenisEkspr::Blok(Blok {
                 pernyataan: vec![],
                 nilai: Some(Box::new(int(1))),
-            })
+            }))
         );
     }
 
@@ -954,14 +1023,14 @@ mod tests {
     }
 
     fn tidak(e: Ekspr) -> Ekspr {
-        Ekspr::Tidak(Box::new(e))
+        ekspr(JenisEkspr::Tidak(Box::new(e)))
     }
 
     fn panggil(f: Ekspr, arg: Vec<Ekspr>) -> Ekspr {
-        Ekspr::Panggil {
+        ekspr(JenisEkspr::Panggil {
             fungsi: Box::new(f),
             arg,
-        }
+        })
     }
 
     #[test]
@@ -1017,7 +1086,10 @@ mod tests {
     fn panggilan_lebih_kuat_dari_negasi() {
         assert_eq!(
             parse("-f(1)").unwrap(),
-            Ekspr::Negasi(Box::new(panggil(nama("f"), vec![int(1)])))
+            ekspr(JenisEkspr::Negasi(Box::new(panggil(
+                nama("f"),
+                vec![int(1)]
+            ))))
         );
     }
 
@@ -1053,11 +1125,11 @@ mod tests {
     fn jika_tanpa_else() {
         assert_eq!(
             parse("if a { 1 }").unwrap(),
-            Ekspr::Jika {
+            ekspr(JenisEkspr::Jika {
                 syarat: Box::new(nama("a")),
                 maka: blok_nilai(int(1)),
                 lainnya: None,
-            }
+            })
         );
     }
 
@@ -1065,31 +1137,35 @@ mod tests {
     fn jika_dengan_else_dan_syarat_majemuk() {
         assert_eq!(
             parse("if a < 1 && b { 1 } else { 2 }").unwrap(),
-            Ekspr::Jika {
+            ekspr(JenisEkspr::Jika {
                 syarat: Box::new(biner(
                     Op::Dan,
                     biner(Op::KurangDari, nama("a"), int(1)),
                     nama("b")
                 )),
                 maka: blok_nilai(int(1)),
-                lainnya: Some(Box::new(Ekspr::Blok(blok_nilai(int(2))))),
-            }
+                lainnya: Some(Box::new(ekspr(JenisEkspr::Blok(blok_nilai(int(2)))))),
+            })
         );
     }
 
     #[test]
     fn else_if_berantai() {
         let e = parse("if a { 1 } else if b { 2 } else { 3 }").unwrap();
-        let Ekspr::Jika { lainnya, .. } = e else {
+        let Ekspr {
+            jenis: JenisEkspr::Jika { lainnya, .. },
+            ..
+        } = e
+        else {
             panic!("diharapkan Jika");
         };
         assert_eq!(
             *lainnya.unwrap(),
-            Ekspr::Jika {
+            ekspr(JenisEkspr::Jika {
                 syarat: Box::new(nama("b")),
                 maka: blok_nilai(int(2)),
-                lainnya: Some(Box::new(Ekspr::Blok(blok_nilai(int(3))))),
-            }
+                lainnya: Some(Box::new(ekspr(JenisEkspr::Blok(blok_nilai(int(3)))))),
+            })
         );
     }
 
@@ -1098,8 +1174,11 @@ mod tests {
         let e = parse("if a { 1 }\nelse { 2 }").unwrap();
         assert!(matches!(
             e,
-            Ekspr::Jika {
-                lainnya: Some(_),
+            Ekspr {
+                jenis: JenisEkspr::Jika {
+                    lainnya: Some(_),
+                    ..
+                },
                 ..
             }
         ));
@@ -1111,12 +1190,21 @@ mod tests {
         assert!(matches!(
             &b.pernyataan[0],
             Pernyataan::Let {
-                nilai: Ekspr::Jika { .. },
+                nilai: Ekspr {
+                    jenis: JenisEkspr::Jika { .. },
+                    ..
+                },
                 ..
             }
         ));
         let b = badan("if a { 1 } else { 2 }").unwrap();
-        assert!(matches!(b.nilai.as_deref(), Some(Ekspr::Jika { .. })));
+        assert!(matches!(
+            b.nilai.as_deref(),
+            Some(Ekspr {
+                jenis: JenisEkspr::Jika { .. },
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -1130,13 +1218,13 @@ mod tests {
     fn selama_dengan_badan() {
         assert_eq!(
             parse("while i < 3 { i = i + 1 }").unwrap(),
-            Ekspr::Selama {
+            ekspr(JenisEkspr::Selama {
                 syarat: Box::new(biner(Op::KurangDari, nama("i"), int(3))),
-                badan: blok_nilai(Ekspr::Tugas {
+                badan: blok_nilai(ekspr(JenisEkspr::Tugas {
                     sasaran: Box::new(nama("i")),
                     nilai: Box::new(biner(Op::Tambah, nama("i"), int(1))),
-                }),
-            }
+                })),
+            })
         );
     }
 
@@ -1144,25 +1232,39 @@ mod tests {
     fn balik_dengan_dan_tanpa_nilai() {
         assert_eq!(
             parse("return a + 1").unwrap(),
-            Ekspr::Balik(Some(Box::new(biner(Op::Tambah, nama("a"), int(1)))))
+            ekspr(JenisEkspr::Balik(Some(Box::new(biner(
+                Op::Tambah,
+                nama("a"),
+                int(1)
+            )))))
         );
-        assert_eq!(parse("return").unwrap(), Ekspr::Balik(None));
+        assert_eq!(parse("return").unwrap(), ekspr(JenisEkspr::Balik(None)));
         let b = badan("return;\nreturn\n1").unwrap();
         assert_eq!(b.pernyataan.len(), 2);
-        assert_eq!(b.pernyataan[0], Pernyataan::Ekspresi(Ekspr::Balik(None)));
-        assert_eq!(b.pernyataan[1], Pernyataan::Ekspresi(Ekspr::Balik(None)));
+        assert_eq!(
+            b.pernyataan[0],
+            Pernyataan::Ekspresi(ekspr(JenisEkspr::Balik(None)))
+        );
+        assert_eq!(
+            b.pernyataan[1],
+            Pernyataan::Ekspresi(ekspr(JenisEkspr::Balik(None)))
+        );
         assert_eq!(b.nilai.as_deref(), Some(&int(1)));
     }
 
     #[test]
     fn balik_di_dalam_jika_menjadi_nilai_blok() {
         let b = badan("if a { return 1 }").unwrap();
-        let Some(Ekspr::Jika { maka, .. }) = b.nilai.as_deref() else {
+        let Some(Ekspr {
+            jenis: JenisEkspr::Jika { maka, .. },
+            ..
+        }) = b.nilai.as_deref()
+        else {
             panic!("diharapkan Jika");
         };
         assert_eq!(
             maka.nilai.as_deref(),
-            Some(&Ekspr::Balik(Some(Box::new(int(1)))))
+            Some(&ekspr(JenisEkspr::Balik(Some(Box::new(int(1))))))
         );
     }
 
@@ -1170,13 +1272,13 @@ mod tests {
     fn penugasan_asosiatif_kanan_dan_terendah() {
         assert_eq!(
             parse("a = b = 1 || c").unwrap(),
-            Ekspr::Tugas {
+            ekspr(JenisEkspr::Tugas {
                 sasaran: Box::new(nama("a")),
-                nilai: Box::new(Ekspr::Tugas {
+                nilai: Box::new(ekspr(JenisEkspr::Tugas {
                     sasaran: Box::new(nama("b")),
                     nilai: Box::new(biner(Op::Atau, int(1), nama("c"))),
-                }),
-            }
+                })),
+            })
         );
     }
 
@@ -1185,7 +1287,10 @@ mod tests {
         let b = badan("let mut x = 0\nx = x + 1\nx").unwrap();
         assert!(matches!(
             &b.pernyataan[1],
-            Pernyataan::Ekspresi(Ekspr::Tugas { .. })
+            Pernyataan::Ekspresi(Ekspr {
+                jenis: JenisEkspr::Tugas { .. },
+                ..
+            })
         ));
     }
 
@@ -1218,29 +1323,33 @@ mod tests {
     fn blok_kosong_di_jika() {
         assert!(matches!(
             parse("if a {}").unwrap(),
-            Ekspr::Jika { maka, .. } if maka == kosong()
+            Ekspr { jenis: JenisEkspr::Jika { maka, .. }, .. } if maka == kosong()
         ));
     }
 
     fn rentang(a: Ekspr, b: Ekspr, termasuk: bool) -> Ekspr {
-        Ekspr::Rentang {
+        ekspr(JenisEkspr::Rentang {
             awal: Box::new(a),
             akhir: Box::new(b),
             termasuk,
-        }
+        })
     }
 
     #[test]
     fn untuk_rentang_eksklusif_dan_inklusif() {
         assert_eq!(
             parse("for i in 0..n { f(i) }").unwrap(),
-            Ekspr::Untuk {
+            ekspr(JenisEkspr::Untuk {
                 nama: "i".to_string(),
                 iter: Box::new(rentang(int(0), nama("n"), false)),
                 badan: blok_nilai(panggil(nama("f"), vec![nama("i")])),
-            }
+            })
         );
-        let Ekspr::Untuk { iter, .. } = parse("for i in 1..=5 {}").unwrap() else {
+        let Ekspr {
+            jenis: JenisEkspr::Untuk { iter, .. },
+            ..
+        } = parse("for i in 1..=5 {}").unwrap()
+        else {
             panic!("diharapkan Untuk");
         };
         assert_eq!(*iter, rentang(int(1), int(5), true));
@@ -1268,7 +1377,10 @@ mod tests {
         assert_eq!(b.pernyataan.len(), 2);
         assert!(matches!(
             &b.pernyataan[0],
-            Pernyataan::Ekspresi(Ekspr::Untuk { .. })
+            Pernyataan::Ekspresi(Ekspr {
+                jenis: JenisEkspr::Untuk { .. },
+                ..
+            })
         ));
         assert_eq!(b.nilai.as_deref(), Some(&nama("y")));
     }
@@ -1393,5 +1505,68 @@ mod tests {
             e.pesan,
             "diharapkan 'fn', 'struct', 'enum', atau 'impl', ditemukan angka '1'"
         );
+    }
+
+    fn pos(e: &Ekspr) -> (usize, usize) {
+        (e.pos.baris, e.pos.kolom)
+    }
+
+    #[test]
+    fn posisi_biner_dan_operan() {
+        let e = parse("a + b * c").unwrap();
+        assert_eq!(pos(&e), (1, 1));
+        let JenisEkspr::Biner { kanan, .. } = &e.jenis else {
+            panic!("diharapkan Biner");
+        };
+        assert_eq!(pos(kanan), (1, 5));
+    }
+
+    #[test]
+    fn posisi_panggilan_dan_argumen() {
+        let e = parse("f(x, 12)").unwrap();
+        assert_eq!(pos(&e), (1, 1));
+        let JenisEkspr::Panggil { arg, .. } = &e.jenis else {
+            panic!("diharapkan Panggil");
+        };
+        assert_eq!((pos(&arg[0]), pos(&arg[1])), ((1, 3), (1, 6)));
+    }
+
+    #[test]
+    fn posisi_ekspresi_di_baris_kedua_blok() {
+        let e = parse("{\n  1 + 2\n}").unwrap();
+        assert_eq!(pos(&e), (1, 1));
+        let JenisEkspr::Blok(b) = &e.jenis else {
+            panic!("diharapkan Blok");
+        };
+        assert_eq!(pos(b.nilai.as_deref().unwrap()), (2, 3));
+    }
+
+    #[test]
+    fn posisi_if_bersarang_dan_else() {
+        let e = parse("if a {\n  if b { 1 } else { 2 }\n}").unwrap();
+        assert_eq!(pos(&e), (1, 1));
+        let JenisEkspr::Jika { maka, .. } = &e.jenis else {
+            panic!("diharapkan Jika");
+        };
+        let dalam = maka.nilai.as_deref().unwrap();
+        assert_eq!(pos(dalam), (2, 3));
+        let JenisEkspr::Jika { lainnya, .. } = &dalam.jenis else {
+            panic!("diharapkan Jika");
+        };
+        assert_eq!(pos(lainnya.as_deref().unwrap()), (2, 19));
+    }
+
+    #[test]
+    fn posisi_kurung_unary_tugas_dan_kata_kunci() {
+        assert_eq!(pos(&parse("(a + b) * c").unwrap()), (1, 1));
+        let JenisEkspr::Biner { kiri, .. } = parse("(a + b) * c").unwrap().jenis else {
+            panic!("diharapkan Biner");
+        };
+        assert_eq!(pos(&kiri), (1, 1));
+        assert_eq!(pos(&parse("  -x").unwrap()), (1, 3));
+        assert_eq!(pos(&parse("x = 1").unwrap()), (1, 1));
+        assert_eq!(pos(&parse("for i in 0..3 {}").unwrap()), (1, 1));
+        assert_eq!(pos(&parse("return 1").unwrap()), (1, 1));
+        assert_eq!(pos(&parse("while a {}").unwrap()), (1, 1));
     }
 }
