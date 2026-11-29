@@ -1,16 +1,18 @@
-//! Pemeriksa tipe (M3, langkah 4-6): lingkungan nama dan fungsi, pemeriksaan
-//! ekspresi (literal, nama, operator, blok, `let`, `if`, `while`, `for`, rentang,
-//! penugasan, panggilan, `return`) dan `periksa_program`. Berhenti di kesalahan pertama.
+//! Pemeriksa tipe (M3, langkah 4-7): lingkungan nama, fungsi, dan tipe pengguna,
+//! pemeriksaan ekspresi (literal, nama, operator, blok, `let`, `if`, `while`, `for`,
+//! rentang, penugasan, panggilan, `return`) dan `periksa_program` (fungsi, `struct`,
+//! `enum`, `impl`). Berhenti di kesalahan pertama.
 
 use crate::kesalahan::Kesalahan;
-use crate::parser::{Blok, Ekspr, Fungsi, JenisEkspr, NamaTipe, Pernyataan, Posisi, Program};
+use crate::parser::{Blok, Ekspr, Fungsi, Impl, JenisEkspr, NamaTipe, Pernyataan, Posisi, Program};
 use crate::tipe::{tipe_biner, tipe_negasi, tipe_tidak, Tipe};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Tumpukan lingkup nama: tiap entri `(tipe, ubah)`. Lingkup terdalam dicari dulu.
 pub struct Lingkungan {
     lingkup: Vec<HashMap<String, (Tipe, bool)>>,
     fungsi: HashMap<String, (Vec<Tipe>, Tipe)>,
+    tipe_pengguna: HashSet<String>,
     balik: Option<Tipe>,
 }
 
@@ -26,6 +28,7 @@ impl Lingkungan {
         Lingkungan {
             lingkup: vec![HashMap::new()],
             fungsi: HashMap::new(),
+            tipe_pengguna: HashSet::new(),
             balik: None,
         }
     }
@@ -49,7 +52,7 @@ impl Lingkungan {
     }
 
     pub fn cari(&self, nama: &str) -> Option<(Tipe, bool)> {
-        self.lingkup.iter().rev().find_map(|l| l.get(nama).copied())
+        self.lingkup.iter().rev().find_map(|l| l.get(nama).cloned())
     }
 
     /// Mendefinisikan fungsi tingkat atas: tipe parameter dan tipe balik.
@@ -59,6 +62,15 @@ impl Lingkungan {
 
     pub fn cari_fungsi(&self, nama: &str) -> Option<(Vec<Tipe>, Tipe)> {
         self.fungsi.get(nama).cloned()
+    }
+
+    /// Mendaftarkan nama `struct`/`enum`; `false` jika nama itu sudah terdaftar.
+    pub fn definisikan_tipe(&mut self, nama: &str) -> bool {
+        self.tipe_pengguna.insert(nama.to_string())
+    }
+
+    pub fn punya_tipe(&self, nama: &str) -> bool {
+        self.tipe_pengguna.contains(nama)
     }
 
     /// Mengatur tipe balik fungsi yang sedang diperiksa (`None` = di luar fungsi);
@@ -184,7 +196,7 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             let balik = env
                 .atur_balik(None)
                 .ok_or_else(|| galat(e.pos, "return hanya dapat dipakai di dalam fungsi"))?;
-            env.atur_balik(Some(balik));
+            env.atur_balik(Some(balik.clone()));
             match nilai {
                 Some(n) => {
                     let t = periksa_ekspr(n, env)?;
@@ -267,23 +279,30 @@ fn periksa_ujung(e: &Ekspr, env: &mut Lingkungan) -> Result<(), Kesalahan> {
     Ok(())
 }
 
-fn selesaikan_tipe(n: &NamaTipe) -> Result<Tipe, Kesalahan> {
-    Tipe::dari_nama(&n.nama).ok_or_else(|| galat(n.pos, format!("tipe '{}' tidak dikenal", n.nama)))
+/// Tipe dasar dulu, lalu `struct`/`enum` terdaftar; selain itu kesalahan di posisi nama tipe.
+fn selesaikan_tipe(n: &NamaTipe, env: &Lingkungan) -> Result<Tipe, Kesalahan> {
+    if let Some(t) = Tipe::dari_nama(&n.nama) {
+        return Ok(t);
+    }
+    if env.punya_tipe(&n.nama) {
+        return Ok(Tipe::Nama(n.nama.clone()));
+    }
+    Err(galat(n.pos, format!("tipe '{}' tidak dikenal", n.nama)))
 }
 
 type TandaTangan = (Vec<Tipe>, Tipe);
 
 /// Tipe parameter dan tipe balik sebuah fungsi (tanpa `->`: `()`).
-fn tanda_tangan(f: &Fungsi) -> Result<TandaTangan, Kesalahan> {
+fn tanda_tangan(f: &Fungsi, env: &Lingkungan) -> Result<TandaTangan, Kesalahan> {
     let mut param = Vec::new();
     for (i, p) in f.param.iter().enumerate() {
         if f.param[..i].iter().any(|q| q.nama == p.nama) {
             return Err(galat(p.pos, format!("parameter '{}' ganda", p.nama)));
         }
-        param.push(selesaikan_tipe(&p.tipe)?);
+        param.push(selesaikan_tipe(&p.tipe, env)?);
     }
     let balik = match &f.balik {
-        Some(n) => selesaikan_tipe(n)?,
+        Some(n) => selesaikan_tipe(n, env)?,
         None => Tipe::Unit,
     };
     Ok((param, balik))
@@ -301,9 +320,9 @@ fn berakhir_dengan_return(b: &Blok) -> bool {
 
 fn periksa_fungsi(f: &Fungsi, ttd: &TandaTangan, env: &mut Lingkungan) -> Result<(), Kesalahan> {
     env.masuk();
-    let lama = env.atur_balik(Some(ttd.1));
+    let lama = env.atur_balik(Some(ttd.1.clone()));
     for (p, t) in f.param.iter().zip(&ttd.0) {
-        env.definisikan(&p.nama, *t, false);
+        env.definisikan(&p.nama, t.clone(), false);
     }
     let hasil = periksa_blok(&f.badan, env).and_then(|t| {
         if t == ttd.1 || berakhir_dengan_return(&f.badan) {
@@ -323,10 +342,87 @@ fn periksa_fungsi(f: &Fungsi, ttd: &TandaTangan, env: &mut Lingkungan) -> Result
     hasil
 }
 
-/// Memeriksa seluruh fungsi tingkat atas (panggilan boleh mendahului definisi).
-/// `struct`, `enum`, dan `impl` belum diperiksa.
+/// Mendaftarkan nama `struct` lalu `enum` (urutan antarjenis tidak disimpan di `Program`);
+/// nama ganda atau bentrok dengan tipe dasar = kesalahan di posisi deklarasi yang belakangan.
+fn daftar_tipe(p: &Program, env: &mut Lingkungan) -> Result<(), Kesalahan> {
+    let nama_pos = p
+        .struktur
+        .iter()
+        .map(|s| (&s.nama, s.pos))
+        .chain(p.enumerasi.iter().map(|e| (&e.nama, e.pos)));
+    for (nama, pos) in nama_pos {
+        if Tipe::dari_nama(nama).is_some() {
+            return Err(galat(
+                pos,
+                format!("nama tipe '{}' bentrok dengan tipe dasar", nama),
+            ));
+        }
+        if !env.definisikan_tipe(nama) {
+            return Err(galat(pos, format!("tipe '{}' sudah didefinisikan", nama)));
+        }
+    }
+    Ok(())
+}
+
+/// Medan `struct` (unik, tipe dikenal) dan varian `enum` (unik).
+fn periksa_deklarasi(p: &Program, env: &Lingkungan) -> Result<(), Kesalahan> {
+    for s in &p.struktur {
+        for (i, m) in s.medan.iter().enumerate() {
+            if s.medan[..i].iter().any(|q| q.nama == m.nama) {
+                return Err(galat(
+                    m.pos,
+                    format!("medan '{}' pada struct '{}' ganda", m.nama, s.nama),
+                ));
+            }
+            selesaikan_tipe(&m.tipe, env)?;
+        }
+    }
+    for e in &p.enumerasi {
+        for (i, v) in e.varian.iter().enumerate() {
+            if e.varian[..i].iter().any(|q| q.nama == v.nama) {
+                return Err(galat(
+                    v.pos,
+                    format!("varian '{}' pada enum '{}' ganda", v.nama, e.nama),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `impl` hanya untuk `struct`/`enum`; tiap metode unik per `impl` dan diperiksa seperti fungsi.
+fn periksa_impl(im: &Impl, env: &mut Lingkungan) -> Result<(), Kesalahan> {
+    let untuk = &im.untuk;
+    if !env.punya_tipe(&untuk.nama) {
+        let pesan = if Tipe::dari_nama(&untuk.nama).is_some() {
+            format!("impl hanya untuk struct atau enum, bukan '{}'", untuk.nama)
+        } else {
+            format!("tipe '{}' tidak dikenal", untuk.nama)
+        };
+        return Err(galat(untuk.pos, pesan));
+    }
+    for (i, f) in im.fungsi.iter().enumerate() {
+        if im.fungsi[..i].iter().any(|g| g.nama == f.nama) {
+            return Err(galat(
+                f.pos,
+                format!(
+                    "metode '{}' pada impl '{}' sudah didefinisikan",
+                    f.nama, untuk.nama
+                ),
+            ));
+        }
+        let t = tanda_tangan(f, env)?;
+        periksa_fungsi(f, &t, env)?;
+    }
+    Ok(())
+}
+
+/// Memeriksa seluruh program: nama tipe dulu (tipe boleh dipakai sebelum dideklarasikan),
+/// lalu `struct`/`enum`, fungsi tingkat atas (panggilan boleh mendahului definisi), dan `impl`.
 pub fn periksa_program(p: &Program) -> Result<(), Kesalahan> {
     let mut env = Lingkungan::baru();
+    daftar_tipe(p, &mut env)?;
+    periksa_deklarasi(p, &env)?;
     let mut tanda = Vec::new();
     for f in &p.fungsi {
         if env.cari_fungsi(&f.nama).is_some() {
@@ -335,12 +431,15 @@ pub fn periksa_program(p: &Program) -> Result<(), Kesalahan> {
                 format!("fungsi '{}' sudah didefinisikan", f.nama),
             ));
         }
-        let t = tanda_tangan(f)?;
-        env.definisikan_fungsi(&f.nama, t.0.clone(), t.1);
+        let t = tanda_tangan(f, &env)?;
+        env.definisikan_fungsi(&f.nama, t.0.clone(), t.1.clone());
         tanda.push(t);
     }
     for (f, t) in p.fungsi.iter().zip(&tanda) {
         periksa_fungsi(f, t, &mut env)?;
+    }
+    for im in &p.impls {
+        periksa_impl(im, &mut env)?;
     }
     Ok(())
 }
@@ -365,7 +464,7 @@ fn isi_blok(b: &Blok, env: &mut Lingkungan) -> Result<Tipe, Kesalahan> {
             } => {
                 let tipe_nilai = periksa_ekspr(nilai, env)?;
                 if let Some(anotasi) = tipe {
-                    let tipe_anotasi = selesaikan_tipe(anotasi)?;
+                    let tipe_anotasi = selesaikan_tipe(anotasi, env)?;
                     if tipe_anotasi != tipe_nilai {
                         return Err(galat(
                             nilai.pos,
@@ -763,5 +862,138 @@ mod tests {
         let (pesan, _, k) = galat_prog("fn g() { (1)(2) }");
         assert!(pesan.contains("hanya nama fungsi"), "{}", pesan);
         assert_eq!(k, 10);
+    }
+
+    const SP: &str = "struct P { x: i32 }\n";
+
+    #[test]
+    fn tipe_pengguna_sah_pada_parameter_balik_dan_let() {
+        assert!(periksa_prog(&format!("{SP}fn f(p: P) -> P {{ p }}")).is_ok());
+        assert!(periksa_prog(&format!("{SP}fn f(p: P) {{ let q: P = p; }}")).is_ok());
+        assert!(periksa_prog(&format!("{SP}fn g(p: P) {{ }}\nfn f(p: P) {{ g(p) }}")).is_ok());
+        assert!(periksa_prog("enum E { A, B }\nfn f(e: E) -> E { e }").is_ok());
+    }
+
+    #[test]
+    fn tipe_boleh_dipakai_sebelum_dideklarasikan() {
+        assert!(periksa_prog("fn f(p: P) { }\nstruct P { x: i32 }").is_ok());
+        assert!(periksa_prog("struct B { a: A }\nstruct A { x: i32 }").is_ok());
+    }
+
+    #[test]
+    fn tipe_pengguna_berbeda_tidak_cocok() {
+        let src = "struct A { x: i32 }\nstruct B { x: i32 }\nfn f(a: A) -> B { a }";
+        let (pesan, b, k) = galat_prog(src);
+        assert_eq!(
+            pesan,
+            "badan fungsi 'f' bertipe A tidak cocok dengan tipe balik B"
+        );
+        assert_eq!((b, k), (3, 19));
+    }
+
+    #[test]
+    fn operator_aritmetika_pada_tipe_pengguna_ditolak() {
+        let (pesan, _, _) = galat_prog(&format!("{SP}fn f(a: P, b: P) -> P {{ a + b }}"));
+        assert_eq!(pesan, "operator '+' tidak dapat dipakai pada P dan P");
+    }
+
+    #[test]
+    fn tipe_tak_dikenal_pada_parameter_dan_balik() {
+        assert_eq!(
+            galat_prog("fn f(p: Q) { }"),
+            ("tipe 'Q' tidak dikenal".to_string(), 1, 9)
+        );
+        assert_eq!(
+            galat_prog("fn f() -> Q { }"),
+            ("tipe 'Q' tidak dikenal".to_string(), 1, 11)
+        );
+    }
+
+    #[test]
+    fn nama_tipe_ganda_atau_bentrok() {
+        assert_eq!(
+            galat_prog("struct P { x: i32 }\nstruct P { x: i32 }"),
+            ("tipe 'P' sudah didefinisikan".to_string(), 2, 1)
+        );
+        assert_eq!(
+            galat_prog("struct P { x: i32 }\nenum P { A }"),
+            ("tipe 'P' sudah didefinisikan".to_string(), 2, 1)
+        );
+        assert_eq!(
+            galat_prog("struct i32 { x: i32 }"),
+            (
+                "nama tipe 'i32' bentrok dengan tipe dasar".to_string(),
+                1,
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn medan_dan_varian() {
+        assert_eq!(
+            galat_prog("struct P { x: i32, x: i32 }"),
+            ("medan 'x' pada struct 'P' ganda".to_string(), 1, 20)
+        );
+        assert_eq!(
+            galat_prog("struct P { x: Q }"),
+            ("tipe 'Q' tidak dikenal".to_string(), 1, 15)
+        );
+        assert_eq!(
+            galat_prog("enum E { A, A }"),
+            ("varian 'A' pada enum 'E' ganda".to_string(), 1, 13)
+        );
+    }
+
+    #[test]
+    fn impl_untuk_tipe_yang_ada() {
+        assert!(periksa_prog(&format!("{SP}impl P {{ fn dua() -> i32 {{ 2 }} }}")).is_ok());
+        assert_eq!(
+            galat_prog("impl Q { }"),
+            ("tipe 'Q' tidak dikenal".to_string(), 1, 6)
+        );
+        assert_eq!(
+            galat_prog("impl i32 { }"),
+            (
+                "impl hanya untuk struct atau enum, bukan 'i32'".to_string(),
+                1,
+                6
+            )
+        );
+    }
+
+    #[test]
+    fn metode_diperiksa_seperti_fungsi() {
+        let (pesan, b, k) = galat_prog(&format!("{SP}impl P {{ fn f() -> i32 {{ true }} }}"));
+        assert_eq!(
+            pesan,
+            "badan fungsi 'f' bertipe Bool tidak cocok dengan tipe balik Int"
+        );
+        assert_eq!((b, k), (2, 26));
+        let (pesan, _, _) = galat_prog(&format!("{SP}impl P {{ fn f() {{ q() }} }}"));
+        assert!(
+            pesan.contains("fungsi 'q' belum didefinisikan"),
+            "{}",
+            pesan
+        );
+    }
+
+    #[test]
+    fn metode_ganda_dalam_satu_impl() {
+        let src = format!("{SP}impl P {{ fn f() {{ }}\nfn f() {{ }} }}");
+        assert_eq!(
+            galat_prog(&src),
+            (
+                "metode 'f' pada impl 'P' sudah didefinisikan".to_string(),
+                3,
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn metode_dapat_memanggil_fungsi_global() {
+        let src = "struct P { x: i32 }\nfn g() -> i32 { 1 }\nimpl P { fn f() -> i32 { g() } }";
+        assert!(periksa_prog(src).is_ok());
     }
 }

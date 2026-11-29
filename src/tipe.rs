@@ -1,4 +1,4 @@
-//! Tipe dasar Lontar (M3, langkah 1): cakupan tipe awal dan aturan operator.
+//! Tipe Lontar (M3, langkah 1 dan 7): tipe dasar, tipe pengguna, dan aturan operator.
 //! Fungsi di sini murni dan tanpa posisi: pesan kesalahan berupa `String`;
 //! pemanggil (pemeriksa tipe) menambahkan baris dan kolom.
 
@@ -6,17 +6,19 @@ use crate::parser::Op;
 use std::fmt;
 
 /// Tipe awal. Semua tipe bilangan bulat (`i32`, `u8`, ...) dipetakan ke `Int`
-/// dan `f32`/`f64` ke `Float`; pembedaan ukuran menyusul.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// dan `f32`/`f64` ke `Float`; pembedaan ukuran menyusul. `Nama` = `struct`/`enum` buatan pengguna.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tipe {
     Int,
     Float,
     Bool,
     Unit,
+    Nama(String),
 }
 
 impl Tipe {
-    /// Tipe dari nama pada anotasi (`i32`, `f64`, `bool`, ...); `None` jika belum dikenal.
+    /// Tipe dasar dari nama pada anotasi (`i32`, `f64`, `bool`, ...); `None` jika bukan tipe dasar
+    /// (tipe pengguna diselesaikan oleh pemeriksa).
     pub fn dari_nama(nama: &str) -> Option<Tipe> {
         match nama {
             "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64"
@@ -35,6 +37,7 @@ impl fmt::Display for Tipe {
             Tipe::Float => "Float",
             Tipe::Bool => "Bool",
             Tipe::Unit => "()",
+            Tipe::Nama(n) => n.as_str(),
         })
     }
 }
@@ -204,6 +207,23 @@ mod tests {
         assert_eq!(
             tipe_tidak(Tipe::Int).unwrap_err(),
             "'!' tidak dapat dipakai pada Int"
+        );
+    }
+
+    #[test]
+    fn tipe_pengguna() {
+        let p = || Tipe::Nama("P".to_string());
+        assert_eq!(Tipe::dari_nama("P"), None);
+        assert_eq!(p().to_string(), "P");
+        assert_ne!(p(), Tipe::Nama("Q".to_string()));
+        assert_eq!(tipe_biner(Op::Sama, p(), p()), Ok(Tipe::Bool));
+        assert_eq!(
+            tipe_biner(Op::Tambah, p(), p()).unwrap_err(),
+            "operator '+' tidak dapat dipakai pada P dan P"
+        );
+        assert_eq!(
+            tipe_negasi(p()).unwrap_err(),
+            "negasi '-' tidak dapat dipakai pada P"
         );
     }
 }

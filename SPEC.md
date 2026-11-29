@@ -49,7 +49,7 @@ Pernyataan berakhir di `;`, di `}`, atau saat token berikutnya berada di baris l
 penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `match`, varian enum berdata, `self`/metode dengan penerima, akses `.`, string dan char, tipe majemuk (`&T`, generik).
 
 ## Tipe (M3, cakupan awal)
-Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32`, `f64`), `Bool`, dan `()` (unit). Pembedaan ukuran bilangan menyusul.
+Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32`, `f64`), `Bool`, dan `()` (unit). Pembedaan ukuran bilangan menyusul. Tipe pengguna: nama `struct`/`enum` menjadi `Tipe::Nama(nama)`; dua tipe pengguna sama bila namanya sama.
 | Ekspresi | Aturan | Hasil |
 |---|---|---|
 | `+ - * / %` | kedua sisi sama, `Int` atau `Float` | tipe operand |
@@ -58,13 +58,13 @@ Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32
 | `&& \|\|` | kedua sisi `Bool` | `Bool` |
 | `-e` | `Int` atau `Float` | tipe `e` |
 | `!e` | `Bool` | `Bool` |
-Tidak ada konversi implisit (`1 + 2.0` ditolak). Aturan ini ada di `src/tipe.rs`.
+Tidak ada konversi implisit (`1 + 2.0` ditolak). Pada tipe pengguna hanya `==`/`!=` (kedua sisi tipe sama) yang lolos; aritmetika, urutan, `&&`/`||`, dan negasi ditolak. Aturan ini ada di `src/tipe.rs`.
 
 ## Posisi pada AST (`Ekspr`, deklarasi, dan nama tipe sudah berposisi)
 `Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` adalah `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. `Biner`, `Panggil`, `Tugas`, dan `Rentang` berposisi token pertama operan/fungsi/sasaran kiri; `Negasi`/`Tidak` pada `-`/`!`; ekspresi berkurung pada `(`; `Jika`/`Selama`/`Untuk`/`Balik` pada kata kuncinya; `else { .. }` pada `{`. Deklarasi: `Pernyataan::Let` pada `let`; `Fungsi` pada `fn`; `Param` dan `Medan` pada nama; `Struktur`/`Enumerasi`/`Impl` pada `struct`/`enum`/`impl`; `Varian` pada nama. Nama tipe pada anotasi (`let`, parameter, tipe balik, medan, sasaran `impl`) adalah `NamaTipe { nama, pos }` (posisi tokennya). Semua `PartialEq` deklarasi dan `NamaTipe` mengabaikan `pos`; `Enumerasi.varian` kini `Vec<Varian>`.
 
 ## Pemeriksa tipe (sebagian diimplementasi)
-Sudah ada (langkah 4-6): `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` di `src/pemeriksa.rs` untuk literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, dan `return`; `periksa_program(&Program) -> Result<(), Kesalahan>` memeriksa semua `fn` tingkat atas dan melapor kesalahan pertama (`struct`/`enum`/`impl` belum diperiksa). Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:
+Sudah ada (langkah 4-7): `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` di `src/pemeriksa.rs` untuk literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, dan `return`; `periksa_program(&Program) -> Result<(), Kesalahan>` memeriksa seluruh program (nama tipe, `struct`/`enum`, `fn` tingkat atas, lalu `impl`) dan melapor kesalahan pertama. Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)`, tabel fungsi `nama -> (parameter, balik)`, dan himpunan nama tipe pengguna. Selain tabel operator di atas:
 - Literal bulat `Int`, desimal `Float`, `true`/`false` `Bool`.
 - Nama harus sudah didefinisikan: `nama 'x' belum didefinisikan`. Bayangan (`let` nama sama) diperbolehkan.
 - `let x [: T] = e`: tipe `x` = tipe `e`; anotasi harus sama dengan tipe `e` dan dikenal (`Tipe::dari_nama`), selain itu `tipe 'Foo' tidak dikenal`.
@@ -75,6 +75,9 @@ Sudah ada (langkah 4-6): `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa
 - `return e`: hanya di dalam fungsi; tipe `e` = tipe balik fungsi (beda: kesalahan di posisi `e`); tanpa nilai: tipe balik harus `()` (kesalahan di posisi `return`). Hasil `return` bertipe `()` (tipe never belum ada).
 - Fungsi: tanda tangan semua fungsi dikumpulkan dulu, jadi panggilan boleh mendahului definisi; nama fungsi ganda dan parameter ganda ditolak; tipe parameter dan balik harus dikenal. Tipe badan = tipe balik (tanpa `->`: `()`), kecuali badan berakhir dengan `return` (nilai akhir atau pernyataan terakhir); beda: kesalahan di posisi nilai akhir, selain itu posisi `fn`. Parameter tidak `mut` dan hanya terlihat di badannya.
 - Panggilan `f(a, b)`: `f` harus nama fungsi yang ada (di posisi `f`); jumlah argumen sama (di posisi panggilan); tipe tiap argumen = tipe parameter (di posisi argumen); hasil = tipe balik.
+- Tipe pengguna: nama `struct` lalu `enum` didaftarkan dulu (urutan antarjenis tidak disimpan di `Program`), jadi tipe boleh dipakai sebelum dideklarasikan. Nama ganda: `tipe 'P' sudah didefinisikan`; nama yang sama dengan tipe dasar (`i32`, ...): `nama tipe 'i32' bentrok dengan tipe dasar`; keduanya di posisi deklarasi yang belakangan. Nama tipe pada parameter, tipe balik, `let`, dan medan diselesaikan: tipe dasar dulu, lalu tipe pengguna, selain itu `tipe 'Q' tidak dikenal` di posisi nama tipe.
+- `struct`: nama medan harus unik (`medan 'x' pada struct 'P' ganda`, di posisi medan kedua) dan tipe medan dikenal. `enum`: nama varian unik (`varian 'A' pada enum 'E' ganda`, di posisi varian kedua).
+- `impl T { .. }`: `T` harus `struct`/`enum` yang ada (`tipe 'Q' tidak dikenal`, atau `impl hanya untuk struct atau enum, bukan 'i32'`, di posisi `T`). Tiap metode diperiksa seperti fungsi (boleh memanggil fungsi global); nama metode unik per `impl` (`metode 'f' pada impl 'P' sudah didefinisikan`, di posisi `fn` kedua). Metode belum masuk tabel fungsi dan belum dapat dipanggil (menunggu akses `.`/`Tipe::f`). Belum ada nilai bertipe pengguna: literal struct, akses `.`, dan varian berdata menyusul di M2b.
 - Semua pesan berbahasa Indonesia dan berposisi: `kesalahan di baris B, kolom K: ...`.
 
 ## Arsitektur kompiler
