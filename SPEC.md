@@ -64,7 +64,7 @@ Tidak ada konversi implisit (`1 + 2.0` ditolak). Aturan ini ada di `src/tipe.rs`
 `Posisi { baris, kolom }` (mulai dari 1, kolom per karakter, sama dengan lexer) = posisi token pertama node. `Ekspr` adalah `struct { jenis: JenisEkspr, pos: Posisi }`; `PartialEq` mengabaikan `pos` agar perbandingan AST di tes tidak bergantung posisi. `Biner`, `Panggil`, `Tugas`, dan `Rentang` berposisi token pertama operan/fungsi/sasaran kiri; `Negasi`/`Tidak` pada `-`/`!`; ekspresi berkurung pada `(`; `Jika`/`Selama`/`Untuk`/`Balik` pada kata kuncinya; `else { .. }` pada `{`. Deklarasi: `Pernyataan::Let` pada `let`; `Fungsi` pada `fn`; `Param` dan `Medan` pada nama; `Struktur`/`Enumerasi`/`Impl` pada `struct`/`enum`/`impl`; `Varian` pada nama. Nama tipe pada anotasi (`let`, parameter, tipe balik, medan, sasaran `impl`) adalah `NamaTipe { nama, pos }` (posisi tokennya). Semua `PartialEq` deklarasi dan `NamaTipe` mengabaikan `pos`; `Enumerasi.varian` kini `Vec<Varian>`.
 
 ## Pemeriksa tipe (sebagian diimplementasi)
-Sudah ada (langkah 4-5): `Lingkungan`, `periksa_ekspr`, `periksa_blok` di `src/pemeriksa.rs` untuk literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, dan penugasan; `Panggil` dan `Balik` sementara menghasilkan kesalahan `belum didukung` berposisi. Rancangan akhir: `periksa_program(&Program) -> Result<(), Kesalahan>`, melapor kesalahan pertama. Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:
+Sudah ada (langkah 4-6): `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` di `src/pemeriksa.rs` untuk literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, dan `return`; `periksa_program(&Program) -> Result<(), Kesalahan>` memeriksa semua `fn` tingkat atas dan melapor kesalahan pertama (`struct`/`enum`/`impl` belum diperiksa). Lingkungan: tumpukan lingkup `nama -> (tipe, ubah)` dan tabel fungsi `nama -> (parameter, balik)`. Selain tabel operator di atas:
 - Literal bulat `Int`, desimal `Float`, `true`/`false` `Bool`.
 - Nama harus sudah didefinisikan: `nama 'x' belum didefinisikan`. Bayangan (`let` nama sama) diperbolehkan.
 - `let x [: T] = e`: tipe `x` = tipe `e`; anotasi harus sama dengan tipe `e` dan dikenal (`Tipe::dari_nama`), selain itu `tipe 'Foo' tidak dikenal`.
@@ -72,8 +72,9 @@ Sudah ada (langkah 4-5): `Lingkungan`, `periksa_ekspr`, `periksa_blok` di `src/p
 - Blok: tipe = tipe nilai akhir bila ada, selain itu `()`; membuka lingkup baru.
 - `if c { a } else { b }`: `c` `Bool` (kesalahan di posisi `c`); tipe `a` = tipe `b` (hasil; beda: kesalahan di posisi cabang `else`); tanpa `else`: `a` harus `()` (kesalahan di posisi `if`).
 - `while c { .. }`: `c` `Bool`, hasil `()`. `for i in a..b` (atau `a..=b`): `a` dan `b` `Int` (kesalahan di posisi ujung yang salah), `i` bertipe `Int` dan tidak `mut`, hanya terlihat di badan, hasil `()`. `for` hanya berulang pada rentang, dan rentang tidak boleh dipakai di luar `for`.
-- `return e`: tipe `e` = tipe balik fungsi (tanpa nilai: `()`).
-- Fungsi: tipe badan = tipe balik (tanpa `->`: `()`); panggilan: jumlah dan tipe argumen cocok, hasil = tipe balik.
+- `return e`: hanya di dalam fungsi; tipe `e` = tipe balik fungsi (beda: kesalahan di posisi `e`); tanpa nilai: tipe balik harus `()` (kesalahan di posisi `return`). Hasil `return` bertipe `()` (tipe never belum ada).
+- Fungsi: tanda tangan semua fungsi dikumpulkan dulu, jadi panggilan boleh mendahului definisi; nama fungsi ganda dan parameter ganda ditolak; tipe parameter dan balik harus dikenal. Tipe badan = tipe balik (tanpa `->`: `()`), kecuali badan berakhir dengan `return` (nilai akhir atau pernyataan terakhir); beda: kesalahan di posisi nilai akhir, selain itu posisi `fn`. Parameter tidak `mut` dan hanya terlihat di badannya.
+- Panggilan `f(a, b)`: `f` harus nama fungsi yang ada (di posisi `f`); jumlah argumen sama (di posisi panggilan); tipe tiap argumen = tipe parameter (di posisi argumen); hasil = tipe balik.
 - Semua pesan berbahasa Indonesia dan berposisi: `kesalahan di baris B, kolom K: ...`.
 
 ## Arsitektur kompiler
