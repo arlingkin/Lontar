@@ -13,6 +13,8 @@ pub enum Tipe {
     Float,
     Bool,
     Unit,
+    Str,
+    Char,
     Nama(String),
 }
 
@@ -25,6 +27,8 @@ impl Tipe {
             | "u128" | "usize" => Some(Tipe::Int),
             "f32" | "f64" => Some(Tipe::Float),
             "bool" => Some(Tipe::Bool),
+            "str" => Some(Tipe::Str),
+            "char" => Some(Tipe::Char),
             _ => None,
         }
     }
@@ -37,6 +41,8 @@ impl fmt::Display for Tipe {
             Tipe::Float => "Float",
             Tipe::Bool => "Bool",
             Tipe::Unit => "()",
+            Tipe::Str => "str",
+            Tipe::Char => "char",
             Tipe::Nama(n) => n.as_str(),
         })
     }
@@ -225,5 +231,27 @@ mod tests {
             tipe_negasi(p()).unwrap_err(),
             "negasi '-' tidak dapat dipakai pada P"
         );
+    }
+
+    #[test]
+    fn str_dan_char_dikenali_dan_tampil() {
+        assert_eq!(Tipe::dari_nama("str"), Some(Tipe::Str));
+        assert_eq!(Tipe::dari_nama("char"), Some(Tipe::Char));
+        assert_eq!(Tipe::Str.to_string(), "str");
+        assert_eq!(Tipe::Char.to_string(), "char");
+    }
+
+    #[test]
+    fn str_dan_char_hanya_dapat_dibandingkan_sama() {
+        assert_eq!(tipe_biner(Op::Sama, Tipe::Str, Tipe::Str), Ok(Tipe::Bool));
+        assert_eq!(
+            tipe_biner(Op::BedaDari, Tipe::Char, Tipe::Char),
+            Ok(Tipe::Bool)
+        );
+        assert!(tipe_biner(Op::Sama, Tipe::Str, Tipe::Char).is_err());
+        assert!(tipe_biner(Op::Tambah, Tipe::Str, Tipe::Str).is_err());
+        assert!(tipe_biner(Op::KurangDari, Tipe::Char, Tipe::Char).is_err());
+        assert!(tipe_negasi(Tipe::Str).is_err());
+        assert!(tipe_tidak(Tipe::Char).is_err());
     }
 }

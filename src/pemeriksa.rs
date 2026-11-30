@@ -13,6 +13,7 @@ pub struct Lingkungan {
     lingkup: Vec<HashMap<String, (Tipe, bool)>>,
     fungsi: HashMap<String, (Vec<Tipe>, Tipe)>,
     tipe_pengguna: HashSet<String>,
+    struktur: HashMap<String, Vec<(String, Tipe)>>,
     balik: Option<Tipe>,
 }
 
@@ -29,6 +30,7 @@ impl Lingkungan {
             lingkup: vec![HashMap::new()],
             fungsi: HashMap::new(),
             tipe_pengguna: HashSet::new(),
+            struktur: HashMap::new(),
             balik: None,
         }
     }
@@ -69,6 +71,15 @@ impl Lingkungan {
         self.tipe_pengguna.insert(nama.to_string())
     }
 
+    /// Menyimpan medan `struct` (urutan deklarasi) setelah tipenya diselesaikan.
+    pub fn definisikan_struktur(&mut self, nama: &str, medan: Vec<(String, Tipe)>) {
+        self.struktur.insert(nama.to_string(), medan);
+    }
+
+    pub fn cari_struktur(&self, nama: &str) -> Option<Vec<(String, Tipe)>> {
+        self.struktur.get(nama).cloned()
+    }
+
     pub fn punya_tipe(&self, nama: &str) -> bool {
         self.tipe_pengguna.contains(nama)
     }
@@ -90,10 +101,71 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
         JenisEkspr::Int(_) => Ok(Tipe::Int),
         JenisEkspr::Float(_) => Ok(Tipe::Float),
         JenisEkspr::Bool(_) => Ok(Tipe::Bool),
-        JenisEkspr::Str(_) => Err(galat(e.pos, "string belum didukung")),
-        JenisEkspr::Char(_) => Err(galat(e.pos, "char belum didukung")),
-        JenisEkspr::Akses { .. } => Err(galat(e.pos, "akses '.' belum didukung")),
-        JenisEkspr::LiteralStruct { .. } => Err(galat(e.pos, "literal struct belum didukung")),
+        JenisEkspr::Str(_) => Ok(Tipe::Str),
+        JenisEkspr::Char(_) => Ok(Tipe::Char),
+        JenisEkspr::Akses { objek, nama } => {
+            let t = periksa_ekspr(objek, env)?;
+            let medan = match &t {
+                Tipe::Nama(n) => env.cari_struktur(n),
+                _ => None,
+            }
+            .ok_or_else(|| galat(e.pos, format!("akses '.' hanya untuk struct, bukan {}", t)))?;
+            medan
+                .into_iter()
+                .find(|(m, _)| m == nama)
+                .map(|(_, tm)| tm)
+                .ok_or_else(|| {
+                    galat(
+                        e.pos,
+                        format!("struct '{}' tidak punya medan '{}'", t, nama),
+                    )
+                })
+        }
+        JenisEkspr::LiteralStruct { nama, isi } => {
+            let medan = env.cari_struktur(nama).ok_or_else(|| {
+                if env.punya_tipe(nama) {
+                    galat(e.pos, format!("'{}' bukan struct", nama))
+                } else {
+                    galat(e.pos, format!("tipe '{}' tidak dikenal", nama))
+                }
+            })?;
+            let mut terisi: HashSet<&str> = HashSet::new();
+            for (m, nilai) in isi {
+                let tipe_medan = medan
+                    .iter()
+                    .find(|(n, _)| n == m)
+                    .map(|(_, t)| t)
+                    .ok_or_else(|| {
+                        galat(
+                            nilai.pos,
+                            format!("struct '{}' tidak punya medan '{}'", nama, m),
+                        )
+                    })?;
+                if !terisi.insert(m.as_str()) {
+                    return Err(galat(
+                        nilai.pos,
+                        format!("medan '{}' pada literal struct '{}' ganda", m, nama),
+                    ));
+                }
+                let t = periksa_ekspr(nilai, env)?;
+                if t != *tipe_medan {
+                    return Err(galat(
+                        nilai.pos,
+                        format!(
+                            "nilai medan '{}' bertipe {} tidak cocok dengan tipe medan {}",
+                            m, t, tipe_medan
+                        ),
+                    ));
+                }
+            }
+            if let Some((m, _)) = medan.iter().find(|(m, _)| !terisi.contains(m.as_str())) {
+                return Err(galat(
+                    e.pos,
+                    format!("medan '{}' pada literal struct '{}' belum diisi", m, nama),
+                ));
+            }
+            Ok(Tipe::Nama(nama.clone()))
+        }
         JenisEkspr::Jalur { .. } => Err(galat(e.pos, "jalur '::' belum didukung")),
         JenisEkspr::Cocok { .. } => Err(galat(e.pos, "match belum didukung")),
         JenisEkspr::Nama(n) => env
@@ -230,6 +302,12 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
         JenisEkspr::Panggil { fungsi, arg } => {
             let nama = match &fungsi.jenis {
                 JenisEkspr::Nama(n) => n,
+                JenisEkspr::Akses { .. } => {
+                    return Err(galat(fungsi.pos, "pemanggilan metode belum didukung"))
+                }
+                JenisEkspr::Jalur { .. } => {
+                    return Err(galat(fungsi.pos, "jalur '::' belum didukung"))
+                }
                 _ => return Err(galat(fungsi.pos, "hanya nama fungsi yang dapat dipanggil")),
             };
             let (param, balik) = env.cari_fungsi(nama).ok_or_else(|| {
@@ -371,8 +449,9 @@ fn daftar_tipe(p: &Program, env: &mut Lingkungan) -> Result<(), Kesalahan> {
 }
 
 /// Medan `struct` (unik, tipe dikenal) dan varian `enum` (unik).
-fn periksa_deklarasi(p: &Program, env: &Lingkungan) -> Result<(), Kesalahan> {
+fn periksa_deklarasi(p: &Program, env: &mut Lingkungan) -> Result<(), Kesalahan> {
     for s in &p.struktur {
+        let mut medan = Vec::new();
         for (i, m) in s.medan.iter().enumerate() {
             if s.medan[..i].iter().any(|q| q.nama == m.nama) {
                 return Err(galat(
@@ -380,8 +459,9 @@ fn periksa_deklarasi(p: &Program, env: &Lingkungan) -> Result<(), Kesalahan> {
                     format!("medan '{}' pada struct '{}' ganda", m.nama, s.nama),
                 ));
             }
-            selesaikan_tipe(&m.tipe, env)?;
+            medan.push((m.nama.clone(), selesaikan_tipe(&m.tipe, env)?));
         }
+        env.definisikan_struktur(&s.nama, medan);
     }
     for e in &p.enumerasi {
         for (i, v) in e.varian.iter().enumerate() {
@@ -431,7 +511,7 @@ fn periksa_impl(im: &Impl, env: &mut Lingkungan) -> Result<(), Kesalahan> {
 pub fn periksa_program(p: &Program) -> Result<(), Kesalahan> {
     let mut env = Lingkungan::baru();
     daftar_tipe(p, &mut env)?;
-    periksa_deklarasi(p, &env)?;
+    periksa_deklarasi(p, &mut env)?;
     let mut tanda = Vec::new();
     for f in &p.fungsi {
         if env.cari_fungsi(&f.nama).is_some() {
@@ -1007,24 +1087,12 @@ mod tests {
     }
 
     #[test]
-    fn jenis_ekspresi_m2b_belum_didukung_berposisi() {
-        for (src, pesan) in [
-            ("\"a\"", "string belum didukung"),
-            ("'a'", "char belum didukung"),
-            ("a.b", "akses '.' belum didukung"),
-            ("P { a: 1 }", "literal struct belum didukung"),
-        ] {
-            let (p, b, k) = galat_di(src);
-            assert_eq!(p, pesan);
-            assert_eq!((b, k), (1, 1));
-        }
-    }
-
-    #[test]
     fn match_dan_jalur_belum_didukung_berposisi() {
         for (src, pesan) in [
             ("match a { _ => 1 }", "match belum didukung"),
             ("E::A", "jalur '::' belum didukung"),
+            ("E::A(1)", "jalur '::' belum didukung"),
+            ("a.b(c)", "pemanggilan metode belum didukung"),
         ] {
             let (p, b, k) = galat_di(src);
             assert_eq!(p, pesan);
@@ -1038,6 +1106,174 @@ mod tests {
         assert_eq!(
             galat_prog("enum E { A(Q) }"),
             ("tipe 'Q' tidak dikenal".to_string(), 1, 12)
+        );
+    }
+
+    const PS: &str = "struct P { x: i32, y: bool }\n";
+
+    #[test]
+    fn lingkungan_struktur() {
+        let mut env = Lingkungan::baru();
+        assert_eq!(env.cari_struktur("P"), None);
+        env.definisikan_struktur("P", vec![("x".to_string(), Tipe::Int)]);
+        assert_eq!(
+            env.cari_struktur("P"),
+            Some(vec![("x".to_string(), Tipe::Int)])
+        );
+    }
+
+    #[test]
+    fn str_dan_char_bertipe_dan_boleh_dianotasi() {
+        assert_eq!(periksa("\"a\""), Ok(Tipe::Str));
+        assert_eq!(periksa("'a'"), Ok(Tipe::Char));
+        assert_eq!(periksa_prog("fn f(s: str, c: char) -> str { s }"), Ok(()));
+        let (pesan, b, k) = galat_prog("fn f() -> char { \"a\" }");
+        assert!(pesan.contains("tidak cocok"), "{}", pesan);
+        assert_eq!((b, k), (1, 18));
+    }
+
+    #[test]
+    fn str_dan_char_operator() {
+        assert_eq!(periksa("\"a\" == \"b\""), Ok(Tipe::Bool));
+        assert_eq!(periksa("'a' != 'b'"), Ok(Tipe::Bool));
+        assert!(galat_di("\"a\" == 'a'").0.contains("tidak sama"));
+        assert!(galat_di("\"a\" + \"b\"").0.contains("operator '+'"));
+        assert!(galat_di("'a' < 'b'").0.contains("operator '<'"));
+    }
+
+    #[test]
+    fn nama_str_dan_char_bentrok_dengan_tipe_dasar() {
+        let (pesan, b, k) = galat_prog("struct str { x: i32 }");
+        assert!(pesan.contains("bentrok dengan tipe dasar"), "{}", pesan);
+        assert_eq!((b, k), (1, 1));
+        assert!(galat_prog("enum char { A }").0.contains("bentrok"));
+    }
+
+    #[test]
+    fn akses_medan_dan_berantai() {
+        let p = format!("{}struct Q {{ q: P }}\n", PS);
+        assert_eq!(
+            periksa_prog(&format!("{}fn f(a: P) -> i32 {{ a.x }}", PS)),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog(&format!("{}fn f(a: P) -> bool {{ a.y }}", PS)),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog(&format!("{}fn f(a: P) -> i32 {{ a.x + 1 }}", PS)),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog(&format!("{}fn f(a: Q) -> i32 {{ a.q.x }}", p)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn akses_objek_bukan_struct_ditolak() {
+        let (pesan, b, k) = galat_prog("fn f(a: i32) -> i32 { a.x }");
+        assert!(
+            pesan.contains("akses '.' hanya untuk struct, bukan Int"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (1, 23));
+        let (pesan, _, _) = galat_prog("enum E { A }\nfn f(e: E) -> i32 { e.x }");
+        assert!(pesan.contains("hanya untuk struct, bukan E"), "{}", pesan);
+    }
+
+    #[test]
+    fn akses_medan_tak_ada_ditolak_berposisi() {
+        let (pesan, b, k) = galat_prog("struct P { x: i32 }\nfn f(p: P) -> i32 { p.q }");
+        assert!(
+            pesan.contains("struct 'P' tidak punya medan 'q'"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 21));
+    }
+
+    #[test]
+    fn literal_struct_lengkap_urutan_bebas() {
+        assert_eq!(
+            periksa_prog(&format!("{}fn f() -> P {{ P {{ y: true, x: 1 }} }}", PS)),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog(&format!(
+                "{}fn g() -> i32 {{ let p = P {{ x: 1, y: false }}; p.x + 1 }}",
+                PS
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog("struct P { x: i32 }\nfn f() -> i32 { P { x: 1 }.x }"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn literal_struct_tipe_medan_salah() {
+        let (pesan, b, k) = galat_prog("struct P { x: i32 }\nfn f() -> P { P { x: true } }");
+        assert!(
+            pesan.contains("nilai medan 'x'") && pesan.contains("tidak cocok"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 22));
+    }
+
+    #[test]
+    fn literal_struct_medan_kurang_berlebih_dan_ganda() {
+        let (pesan, b, k) = galat_prog(&format!("{}fn f() -> P {{ P {{ x: 1 }} }}", PS));
+        assert!(
+            pesan.contains("medan 'y' pada literal struct 'P' belum diisi"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 15));
+        let (pesan, b, k) = galat_prog("struct P { x: i32 }\nfn f() -> P { P { x: 1, z: 2 } }");
+        assert!(pesan.contains("tidak punya medan 'z'"), "{}", pesan);
+        assert_eq!((b, k), (2, 28));
+        let (pesan, b, k) = galat_prog("struct P { x: i32 }\nfn f() -> P { P { x: 1, x: 2 } }");
+        assert!(
+            pesan.contains("medan 'x' pada literal struct 'P' ganda"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 28));
+    }
+
+    #[test]
+    fn literal_struct_tipe_tak_dikenal_atau_bukan_struct() {
+        let (pesan, b, k) = galat_prog("fn f() { let p = Foo { a: 1 }; }");
+        assert!(pesan.contains("tipe 'Foo' tidak dikenal"), "{}", pesan);
+        assert_eq!((b, k), (1, 18));
+        let (pesan, b, k) = galat_prog("enum E { A }\nfn f() { let p = E { a: 1 }; }");
+        assert!(pesan.contains("'E' bukan struct"), "{}", pesan);
+        assert_eq!((b, k), (2, 18));
+    }
+
+    #[test]
+    fn struct_sebagai_parameter_balik_let_dan_perbandingan() {
+        assert_eq!(
+            periksa_prog("struct P { x: i32 }\nfn f(p: P) -> P { let q: P = p; q }"),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog("struct P { x: i32 }\nfn f(a: P, b: P) -> bool { a == b }"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn literal_struct_bersarang() {
+        assert_eq!(
+            periksa_prog(
+                "struct Q { v: i32 }\nstruct P { q: Q }\nfn f() -> i32 { P { q: Q { v: 3 } }.q.v }"
+            ),
+            Ok(())
         );
     }
 }
