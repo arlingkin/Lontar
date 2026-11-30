@@ -1,5 +1,5 @@
-//! Parser Lontar (M2): ekspresi (literal, nama, operator, kurung, blok,
-//! panggilan fungsi, `if`/`else`, `while`, `for x in a..b`, `return`,
+//! Parser Lontar (M2, M2b): ekspresi (literal angka/string/char, nama, operator,
+//! kurung, blok, panggilan fungsi, akses `a.b`, literal struct `P { a: 1 }`, `if`/`else`, `while`, `for x in a..b`, `return`,
 //! penugasan `x = e`), pernyataan `let`, dan deklarasi tingkat atas `fn`,
 //! `struct`, `enum` (varian tanpa data), `impl`. Tiap `Ekspr` membawa `Posisi`
 //! token pertamanya (`(` untuk ekspresi berkurung). Penugasan berasosiasi kanan
@@ -81,6 +81,18 @@ pub enum JenisEkspr {
     Float(f64),
     Bool(bool),
     Nama(String),
+    Str(String),
+    Char(char),
+    /// `objek.nama` (berantai); `a.b(c)` = `Panggil` pada `Akses`. Posisi = ekspresi paling kiri.
+    Akses {
+        objek: Box<Ekspr>,
+        nama: String,
+    },
+    /// `Nama { a: e, b: f, }`; posisi = nama.
+    LiteralStruct {
+        nama: String,
+        isi: Vec<(String, Ekspr)>,
+    },
     Negasi(Box<Ekspr>),
     Tidak(Box<Ekspr>),
     Panggil {
@@ -264,7 +276,11 @@ pub fn parse_program(token: &[Token]) -> Result<Program, Kesalahan> {
             1,
         ));
     }
-    let mut p = Parser { token, pos: 0 };
+    let mut p = Parser {
+        token,
+        pos: 0,
+        tanpa_struct: false,
+    };
     let mut prog = Program {
         fungsi: Vec::new(),
         struktur: Vec::new(),
@@ -300,7 +316,11 @@ pub fn parse_ekspr(token: &[Token]) -> Result<Ekspr, Kesalahan> {
             1,
         ));
     }
-    let mut p = Parser { token, pos: 0 };
+    let mut p = Parser {
+        token,
+        pos: 0,
+        tanpa_struct: false,
+    };
     let e = p.ekspr()?;
     let sisa = p.lihat();
     if sisa.jenis != Jenis::Eof {
@@ -319,6 +339,8 @@ pub fn parse_ekspr(token: &[Token]) -> Result<Ekspr, Kesalahan> {
 struct Parser<'a> {
     token: &'a [Token],
     pos: usize,
+    /// Aktif saat mengurai syarat `if`/`while` dan iter `for`: `Nama {` dibaca sebagai blok.
+    tanpa_struct: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -510,7 +532,30 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Ekspresi dengan literal struct dilarang (posisi syarat).
+    fn ekspr_tanpa_struct(&mut self) -> Result<Ekspr, Kesalahan> {
+        let lama = std::mem::replace(&mut self.tanpa_struct, true);
+        let hasil = self.ekspr();
+        self.tanpa_struct = lama;
+        hasil
+    }
+
+    /// Menjalankan `f` dengan literal struct diizinkan lagi (dalam `( )` dan `{ }`).
+    fn dengan_struct<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, Kesalahan>,
+    ) -> Result<T, Kesalahan> {
+        let lama = std::mem::replace(&mut self.tanpa_struct, false);
+        let hasil = f(self);
+        self.tanpa_struct = lama;
+        hasil
+    }
+
     fn blok(&mut self) -> Result<Blok, Kesalahan> {
+        self.dengan_struct(|p| p.isi_blok())
+    }
+
+    fn isi_blok(&mut self) -> Result<Blok, Kesalahan> {
         self.harap(Jenis::LBrace, "'{'")?;
         let mut pernyataan = Vec::new();
         let mut nilai = None;
@@ -600,7 +645,7 @@ impl<'a> Parser<'a> {
         self.maju(); // `for`
         let nama = self.ident("nama variabel")?;
         self.harap(Jenis::In, "'in'")?;
-        let iter = Box::new(self.ekspr()?);
+        let iter = Box::new(self.ekspr_tanpa_struct()?);
         let badan = self.blok()?;
         Ok(Ekspr::baru(JenisEkspr::Untuk { nama, iter, badan }, pos))
     }
@@ -627,7 +672,7 @@ impl<'a> Parser<'a> {
     fn jika(&mut self) -> Result<Ekspr, Kesalahan> {
         let pos = posisi(self.lihat());
         self.maju(); // `if`
-        let syarat = Box::new(self.ekspr()?);
+        let syarat = Box::new(self.ekspr_tanpa_struct()?);
         let maka = self.blok()?;
         let lainnya = if self.lihat().jenis == Jenis::Else {
             self.maju();
@@ -654,7 +699,7 @@ impl<'a> Parser<'a> {
     fn selama(&mut self) -> Result<Ekspr, Kesalahan> {
         let pos = posisi(self.lihat());
         self.maju(); // `while`
-        let syarat = Box::new(self.ekspr()?);
+        let syarat = Box::new(self.ekspr_tanpa_struct()?);
         let badan = self.blok()?;
         Ok(Ekspr::baru(JenisEkspr::Selama { syarat, badan }, pos))
     }
@@ -724,30 +769,87 @@ impl<'a> Parser<'a> {
         self.panggilan()
     }
 
+    /// Postfix: panggilan `(..)` (harus satu baris dengan token sebelumnya) dan
+    /// akses `.nama` (boleh di baris baru, seperti operator biner).
     fn panggilan(&mut self) -> Result<Ekspr, Kesalahan> {
         let mut e = self.primer()?;
         let pos = e.pos;
-        while self.lihat().jenis == Jenis::LParen && self.lihat().baris == self.sebelumnya().baris {
-            self.maju();
-            let mut arg = Vec::new();
-            while self.lihat().jenis != Jenis::RParen {
-                arg.push(self.ekspr()?);
-                if self.lihat().jenis == Jenis::Comma {
-                    self.maju();
+        loop {
+            let t = self.lihat();
+            if t.jenis == Jenis::LParen && t.baris == self.sebelumnya().baris {
+                self.maju();
+                let mut arg = Vec::new();
+                while self.lihat().jenis != Jenis::RParen {
+                    arg.push(self.dengan_struct(|p| p.ekspr())?);
+                    if self.lihat().jenis == Jenis::Comma {
+                        self.maju();
+                    } else {
+                        break;
+                    }
+                }
+                self.harap(Jenis::RParen, "')'")?;
+                e = Ekspr::baru(
+                    JenisEkspr::Panggil {
+                        fungsi: Box::new(e),
+                        arg,
+                    },
+                    pos,
+                );
+            } else if t.jenis == Jenis::Dot {
+                self.maju();
+                let nama = self.ident("nama anggota")?;
+                e = Ekspr::baru(
+                    JenisEkspr::Akses {
+                        objek: Box::new(e),
+                        nama,
+                    },
+                    pos,
+                );
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    /// `Nama {` di baris yang sama lalu `}` atau `ident :`, di luar posisi syarat.
+    fn awal_literal_struct(&self) -> bool {
+        if self.tanpa_struct {
+            return false;
+        }
+        let nama = self.lihat();
+        let di = |i: usize| self.token.get(self.pos + i);
+        match (di(1), di(2), di(3)) {
+            (Some(buka), Some(b), c) if buka.jenis == Jenis::LBrace && buka.baris == nama.baris => {
+                match (&b.jenis, c) {
+                    (Jenis::RBrace, _) => true,
+                    (Jenis::Ident(_), Some(c)) => c.jenis == Jenis::Colon,
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn literal_struct(&mut self) -> Result<Ekspr, Kesalahan> {
+        let pos = posisi(self.lihat());
+        let nama = self.ident("nama struct")?;
+        self.maju(); // `{`
+        let mut isi = Vec::new();
+        self.dengan_struct(|p| {
+            while p.lihat().jenis != Jenis::RBrace {
+                let medan = p.ident("nama medan")?;
+                p.harap(Jenis::Colon, "':'")?;
+                isi.push((medan, p.ekspr()?));
+                if p.lihat().jenis == Jenis::Comma {
+                    p.maju();
                 } else {
                     break;
                 }
             }
-            self.harap(Jenis::RParen, "')'")?;
-            e = Ekspr::baru(
-                JenisEkspr::Panggil {
-                    fungsi: Box::new(e),
-                    arg,
-                },
-                pos,
-            );
-        }
-        Ok(e)
+            Ok(())
+        })?;
+        self.harap(Jenis::RBrace, "'}'")?;
+        Ok(Ekspr::baru(JenisEkspr::LiteralStruct { nama, isi }, pos))
     }
 
     fn primer(&mut self) -> Result<Ekspr, Kesalahan> {
@@ -758,6 +860,9 @@ impl<'a> Parser<'a> {
             Jenis::Float(f) => JenisEkspr::Float(*f),
             Jenis::True => JenisEkspr::Bool(true),
             Jenis::False => JenisEkspr::Bool(false),
+            Jenis::Str(s) => JenisEkspr::Str(s.clone()),
+            Jenis::Char(c) => JenisEkspr::Char(*c),
+            Jenis::Ident(_) if self.awal_literal_struct() => return self.literal_struct(),
             Jenis::Ident(s) => JenisEkspr::Nama(s.clone()),
             Jenis::LBrace => {
                 let b = self.blok()?;
@@ -768,7 +873,7 @@ impl<'a> Parser<'a> {
             Jenis::For => return self.untuk(),
             Jenis::LParen => {
                 self.maju();
-                let mut e = self.ekspr()?;
+                let mut e = self.dengan_struct(|p| p.ekspr())?;
                 let tutup = self.lihat();
                 if tutup.jenis != Jenis::RParen {
                     return Err(Kesalahan::baru(
@@ -870,6 +975,9 @@ fn deskripsi(j: &Jenis) -> String {
         Jenis::In => "'in'".to_string(),
         Jenis::DotDot => "'..'".to_string(),
         Jenis::DotDotEq => "'..='".to_string(),
+        Jenis::Dot => "'.'".to_string(),
+        Jenis::Str(s) => format!("string \"{}\"", s),
+        Jenis::Char(c) => format!("char '{}'", c),
         Jenis::Int(n) => format!("angka '{}'", n),
         Jenis::Float(f) => format!("angka '{}'", f),
         Jenis::Ident(s) => format!("nama '{}'", s),
@@ -1752,5 +1860,211 @@ mod tests {
         let a = prog("fn f(x: i32) {}").unwrap();
         let b = prog("\n\nfn f(x:   i32) {}").unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn literal_string_dan_char() {
+        assert_eq!(
+            parse("\"halo\"").unwrap(),
+            ekspr(JenisEkspr::Str("halo".to_string()))
+        );
+        assert_eq!(
+            parse("\"a\\nb\"").unwrap(),
+            ekspr(JenisEkspr::Str("a\nb".to_string()))
+        );
+        assert_eq!(parse("'a'").unwrap(), ekspr(JenisEkspr::Char('a')));
+    }
+
+    fn akses(objek: Ekspr, n: &str) -> Ekspr {
+        ekspr(JenisEkspr::Akses {
+            objek: Box::new(objek),
+            nama: n.to_string(),
+        })
+    }
+
+    #[test]
+    fn akses_sederhana_dan_berantai() {
+        assert_eq!(parse("a.b").unwrap(), akses(nama("a"), "b"));
+        assert_eq!(parse("a.b.c").unwrap(), akses(akses(nama("a"), "b"), "c"));
+    }
+
+    #[test]
+    fn akses_dan_panggilan_bercampur() {
+        let panggil = |f: Ekspr, arg: Vec<Ekspr>| {
+            ekspr(JenisEkspr::Panggil {
+                fungsi: Box::new(f),
+                arg,
+            })
+        };
+        assert_eq!(
+            parse("f(x).y").unwrap(),
+            akses(panggil(nama("f"), vec![nama("x")]), "y")
+        );
+        assert_eq!(
+            parse("a.b(c)").unwrap(),
+            panggil(akses(nama("a"), "b"), vec![nama("c")])
+        );
+        assert_eq!(
+            parse("a.b(c).d").unwrap(),
+            akses(panggil(akses(nama("a"), "b"), vec![nama("c")]), "d")
+        );
+    }
+
+    #[test]
+    fn posisi_akses_adalah_ekspresi_paling_kiri() {
+        let e = parse("  a.b.c").unwrap();
+        assert_eq!(e.pos, Posisi { baris: 1, kolom: 3 });
+        match e.jenis {
+            JenisEkspr::Akses { objek, .. } => {
+                assert_eq!(objek.pos, Posisi { baris: 1, kolom: 3 })
+            }
+            _ => panic!("harus Akses"),
+        }
+    }
+
+    #[test]
+    fn titik_di_baris_baru_melanjutkan_ekspresi() {
+        assert_eq!(parse("a\n.b").unwrap(), akses(nama("a"), "b"));
+    }
+
+    #[test]
+    fn rentang_tidak_terpengaruh_akses() {
+        assert_eq!(
+            parse("a.b..c").unwrap(),
+            ekspr(JenisEkspr::Rentang {
+                awal: Box::new(akses(nama("a"), "b")),
+                akhir: Box::new(nama("c")),
+                termasuk: false,
+            })
+        );
+        assert_eq!(
+            parse("1..2").unwrap(),
+            ekspr(JenisEkspr::Rentang {
+                awal: Box::new(int(1)),
+                akhir: Box::new(int(2)),
+                termasuk: false,
+            })
+        );
+    }
+
+    #[test]
+    fn penugasan_ke_akses_tetap_ditolak() {
+        let e = parse("a.b = 1").unwrap_err();
+        assert!(e.pesan.contains("sasaran penugasan harus berupa nama"));
+    }
+
+    #[test]
+    fn akses_tanpa_nama_ditolak_berposisi() {
+        let e = parse("a.").unwrap_err();
+        assert_eq!(e.pesan, "diharapkan nama anggota, ditemukan akhir berkas");
+        assert_eq!(e.baris, 1);
+        let e = parse("a.1").unwrap_err();
+        assert_eq!(e.pesan, "diharapkan nama anggota, ditemukan angka '1'");
+        assert_eq!((e.baris, e.kolom), (1, 3));
+    }
+
+    fn lit(n: &str, isi: Vec<(&str, Ekspr)>) -> Ekspr {
+        ekspr(JenisEkspr::LiteralStruct {
+            nama: n.to_string(),
+            isi: isi.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+        })
+    }
+
+    #[test]
+    fn literal_struct_dasar_koma_akhir_dan_kosong() {
+        let ok = lit("P", vec![("a", int(1)), ("b", int(2))]);
+        assert_eq!(parse("P { a: 1, b: 2 }").unwrap(), ok);
+        assert_eq!(parse("P { a: 1, b: 2, }").unwrap(), ok);
+        assert_eq!(parse("P {}").unwrap(), lit("P", vec![]));
+    }
+
+    #[test]
+    fn literal_struct_bersarang_dan_beregkspresi() {
+        let dalam = lit("Q", vec![("b", int(1))]);
+        let tambah = ekspr(JenisEkspr::Biner {
+            op: Op::Tambah,
+            kiri: Box::new(nama("x")),
+            kanan: Box::new(int(1)),
+        });
+        assert_eq!(
+            parse("P { a: Q { b: 1 }, c: x + 1 }").unwrap(),
+            lit("P", vec![("a", dalam), ("c", tambah)])
+        );
+        assert_eq!(
+            parse("P {\n a: 1,\n b: 2,\n}").unwrap(),
+            lit("P", vec![("a", int(1)), ("b", int(2))])
+        );
+    }
+
+    #[test]
+    fn posisi_literal_struct_adalah_nama() {
+        let e = parse("  P { a: 1 }").unwrap();
+        assert_eq!(e.pos, Posisi { baris: 1, kolom: 3 });
+    }
+
+    #[test]
+    fn syarat_if_while_for_membaca_blok_bukan_literal() {
+        match parse("if x { }").unwrap().jenis {
+            JenisEkspr::Jika { syarat, maka, .. } => {
+                assert_eq!(*syarat, nama("x"));
+                assert!(maka.pernyataan.is_empty() && maka.nilai.is_none());
+            }
+            _ => panic!("harus Jika"),
+        }
+        match parse("while x { }").unwrap().jenis {
+            JenisEkspr::Selama { syarat, .. } => assert_eq!(*syarat, nama("x")),
+            _ => panic!("harus Selama"),
+        }
+        match parse("for i in xs { }").unwrap().jenis {
+            JenisEkspr::Untuk { iter, .. } => assert_eq!(*iter, nama("xs")),
+            _ => panic!("harus Untuk"),
+        }
+    }
+
+    #[test]
+    fn literal_struct_dalam_kurung_pada_syarat() {
+        match parse("if (P { a: 1 }) { }").unwrap().jenis {
+            JenisEkspr::Jika { syarat, .. } => {
+                assert_eq!(*syarat, lit("P", vec![("a", int(1))]))
+            }
+            _ => panic!("harus Jika"),
+        }
+        match parse("if f(P { a: 1 }) { }").unwrap().jenis {
+            JenisEkspr::Jika { syarat, .. } => match syarat.jenis {
+                JenisEkspr::Panggil { arg, .. } => {
+                    assert_eq!(arg[0], lit("P", vec![("a", int(1))]))
+                }
+                _ => panic!("harus Panggil"),
+            },
+            _ => panic!("harus Jika"),
+        }
+    }
+
+    #[test]
+    fn literal_struct_di_dalam_badan_blok_syarat() {
+        match parse("if x { P { a: 1 } }").unwrap().jenis {
+            JenisEkspr::Jika { maka, .. } => {
+                assert_eq!(*maka.nilai.unwrap(), lit("P", vec![("a", int(1))]))
+            }
+            _ => panic!("harus Jika"),
+        }
+    }
+
+    #[test]
+    fn kurung_kurawal_di_baris_baru_bukan_literal() {
+        assert!(parse("P\n{ a: 1 }").is_err());
+        assert!(parse("P { 1: 2 }").is_err());
+    }
+
+    #[test]
+    fn literal_struct_salah_ditolak_berposisi() {
+        let e = parse("P { a }").unwrap_err();
+        assert_eq!(e.baris, 1);
+        let e = parse("P { a: }").unwrap_err();
+        assert_eq!(e.pesan, "diharapkan ekspresi, ditemukan '}'");
+        assert_eq!((e.baris, e.kolom), (1, 8));
+        let e = parse("P { a: 1 b: 2 }").unwrap_err();
+        assert_eq!(e.pesan, "diharapkan '}', ditemukan nama 'b'");
+        assert_eq!((e.baris, e.kolom), (1, 10));
     }
 }

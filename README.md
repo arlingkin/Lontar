@@ -8,7 +8,7 @@ Lontar adalah bahasa pemrograman buatan sendiri: sintaks mirip Rust, tetapi lebi
 
 ## Status
 
-Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, serta deklarasi `struct`, `enum`, `impl`). Pemeriksa tipe sudah berjalan (aturan tipe operator, posisi baris:kolom pada seluruh AST, dan pemeriksaan ekspresi: literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, `periksa_program` untuk fungsi tingkat atas, serta deklarasi `struct`/`enum`/`impl` dengan tipe pengguna sebagai nama tipe); belum ada nilai bertipe pengguna, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
+Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, literal string/char, akses `a.b`, literal struct `P { a: 1 }`, serta deklarasi `struct`, `enum`, `impl`). Pemeriksa tipe sudah berjalan (aturan tipe operator, posisi baris:kolom pada seluruh AST, dan pemeriksaan ekspresi: literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, `periksa_program` untuk fungsi tingkat atas, serta deklarasi `struct`/`enum`/`impl` dengan tipe pengguna sebagai nama tipe); belum ada nilai bertipe pengguna, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
 
 Detail kemajuan ada di [ROADMAP.md](ROADMAP.md), rancangan bahasa di [SPEC.md](SPEC.md).
 
@@ -85,7 +85,7 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 
 ### Presedensi operator (rendah ke tinggi)
 
-`||` → `&&` → perbandingan (`== != < <= > >=`) → `+ -` → `* / %` → unary (`-`, `!`) → panggilan `f(...)` → primer (literal, nama, `( )`, `{ }`).
+`||` → `&&` → perbandingan (`== != < <= > >=`) → `+ -` → `* / %` → unary (`-`, `!`) → panggilan/akses `f(...)`, `a.b` → primer (literal angka/string/char, nama, literal struct, `( )`, `{ }`).
 
 ## Dokumen proyek
 

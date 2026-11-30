@@ -34,13 +34,14 @@ atau       := dan ('||' dan)*;  dan := banding ('&&' banding)*
 banding    := tambah (('==' | '!=' | '<' | '<=' | '>' | '>=') tambah)*
 tambah     := kali (('+' | '-') kali)*;  kali := unary (('*' | '/' | '%') unary)*
 unary      := ('-' | '!') unary | panggilan
-panggilan  := primer ('(' [ekspr (',' ekspr)* [',']] ')')*
-primer     := Int | Float | 'true' | 'false' | nama | '(' ekspr ')' | blok | jika | selama | untuk
+panggilan  := primer ('(' [ekspr (',' ekspr)* [',']] ')' | '.' nama)*   // '(' satu baris dengan token sebelumnya; '.' boleh di baris baru
+primer     := Int | Float | Str | Char | 'true' | 'false' | nama | literal | '(' ekspr ')' | blok | jika | selama | untuk
+literal    := nama '{' [nama ':' ekspr (',' nama ':' ekspr)* [',']] '}'   // literal struct; '{' satu baris dengan nama
 jika       := 'if' ekspr blok ['else' (jika | blok)]          // ekspresi; syarat tanpa kurung
 selama     := 'while' ekspr blok
 untuk      := 'for' nama 'in' ekspr blok
 ```
-Tipe saat ini hanya nama sederhana (mis. `i32`). Operator biner asosiatif kiri.
+Tipe saat ini hanya nama sederhana (mis. `i32`). Operator biner asosiatif kiri. `a.b.c` dan `a.b(c)` (= panggilan pada akses) asosiatif kiri; posisi node = ekspresi paling kiri. Literal struct hanya dikenali bila `nama {` satu baris lalu `}` atau `ident :`; di syarat `if`/`while` dan iter `for` `nama {` dibaca sebagai blok (literal harus dalam `( )`). Nama medan ganda ditolak di pemeriksa, bukan di parser.
 
 ## Aturan titik koma opsional
 Pernyataan berakhir di `;`, di `}`, atau saat token berikutnya berada di baris lebih baru. Dua pernyataan dalam satu baris wajib dipisah `;`. `(` hanya memulai panggilan jika satu baris dengan token sebelumnya. Operator biner tetap melanjutkan ekspresi lintas baris. `return` tanpa nilai jika diikuti `;`, `}`, `)`, `,`, akhir berkas, atau baris baru; `else` boleh di baris baru setelah `}`.
@@ -52,7 +53,7 @@ Pernyataan berakhir di `;`, di `}`, atau saat token berikutnya berada di baris l
 - Kesalahan berposisi: `string tidak ditutup`, `char tidak ditutup`, `char kosong tidak diperbolehkan`, `char hanya boleh satu karakter` (di tanda kutip pembuka), `komentar blok tidak ditutup` (di `/*`), `escape '\q' tidak dikenal`.
 
 ## Belum didukung
-penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `match`, varian enum berdata, `self`/metode dengan penerima, akses `.`, string dan char (lexer sudah mengenalnya; parser belum), tipe majemuk (`&T`, generik).
+penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `match`, varian enum berdata, `self`/metode dengan penerima, tipe majemuk (`&T`, generik). Parser sudah mengurai string, char, akses `.`, dan literal struct, tetapi pemeriksa menolaknya dengan `string/char/akses '.'/literal struct belum didukung` (di posisi ekspresi) sampai M3b.
 
 ## Tipe (M3, cakupan awal)
 Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32`, `f64`), `Bool`, dan `()` (unit). Pembedaan ukuran bilangan menyusul. Tipe pengguna: nama `struct`/`enum` menjadi `Tipe::Nama(nama)`; dua tipe pengguna sama bila namanya sama.

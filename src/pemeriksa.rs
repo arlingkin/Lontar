@@ -90,6 +90,10 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
         JenisEkspr::Int(_) => Ok(Tipe::Int),
         JenisEkspr::Float(_) => Ok(Tipe::Float),
         JenisEkspr::Bool(_) => Ok(Tipe::Bool),
+        JenisEkspr::Str(_) => Err(galat(e.pos, "string belum didukung")),
+        JenisEkspr::Char(_) => Err(galat(e.pos, "char belum didukung")),
+        JenisEkspr::Akses { .. } => Err(galat(e.pos, "akses '.' belum didukung")),
+        JenisEkspr::LiteralStruct { .. } => Err(galat(e.pos, "literal struct belum didukung")),
         JenisEkspr::Nama(n) => env
             .cari(n)
             .map(|(t, _)| t)
@@ -995,5 +999,19 @@ mod tests {
     fn metode_dapat_memanggil_fungsi_global() {
         let src = "struct P { x: i32 }\nfn g() -> i32 { 1 }\nimpl P { fn f() -> i32 { g() } }";
         assert!(periksa_prog(src).is_ok());
+    }
+
+    #[test]
+    fn jenis_ekspresi_m2b_belum_didukung_berposisi() {
+        for (src, pesan) in [
+            ("\"a\"", "string belum didukung"),
+            ("'a'", "char belum didukung"),
+            ("a.b", "akses '.' belum didukung"),
+            ("P { a: 1 }", "literal struct belum didukung"),
+        ] {
+            let (p, b, k) = galat_di(src);
+            assert_eq!(p, pesan);
+            assert_eq!((b, k), (1, 1));
+        }
     }
 }
