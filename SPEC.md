@@ -24,7 +24,7 @@ program    := (fn | struct | enum | impl)*
 fn         := 'fn' nama '(' [param (',' param)* [',']] ')' ['->' tipe] blok
 param      := nama ':' tipe
 struct     := 'struct' nama '{' [medan (',' medan)* [',']] '}';  medan := nama ':' tipe
-enum       := 'enum' nama '{' [nama (',' nama)* [',']] '}'    // varian tanpa data
+enum       := 'enum' nama '{' [varian (',' varian)* [',']] '}';  varian := nama ['(' tipe (',' tipe)* [','] ')']
 impl       := 'impl' nama '{' fn* '}'
 blok       := '{' (pernyataan | ';')* [ekspr] '}'     // ekspr terakhir tanpa ';' = nilai blok
 pernyataan := 'let' ['mut'] nama [':' tipe] '=' ekspr | ekspr
@@ -35,7 +35,11 @@ banding    := tambah (('==' | '!=' | '<' | '<=' | '>' | '>=') tambah)*
 tambah     := kali (('+' | '-') kali)*;  kali := unary (('*' | '/' | '%') unary)*
 unary      := ('-' | '!') unary | panggilan
 panggilan  := primer ('(' [ekspr (',' ekspr)* [',']] ')' | '.' nama)*   // '(' satu baris dengan token sebelumnya; '.' boleh di baris baru
-primer     := Int | Float | Str | Char | 'true' | 'false' | nama | literal | '(' ekspr ')' | blok | jika | selama | untuk
+primer     := Int | Float | Str | Char | 'true' | 'false' | nama | literal | '(' ekspr ')' | blok | jika | selama | untuk | cocok | jalur
+jalur      := nama '::' nama                                 // varian enum; `E::A(1)` = panggilan pada jalur
+cocok      := 'match' ekspr '{' [lengan (',' lengan)* [',']] '}'   // nilai tanpa literal struct (seperti syarat `if`)
+lengan     := pola '=>' ekspr                                 // koma boleh dihilangkan setelah badan berupa blok '{ .. }' atau if/while/for/match
+pola       := Int | '-' Int | 'true' | 'false' | Str | Char | '_' | nama | nama '::' nama ['(' pola (',' pola)* [','] ')']
 literal    := nama '{' [nama ':' ekspr (',' nama ':' ekspr)* [',']] '}'   // literal struct; '{' satu baris dengan nama
 jika       := 'if' ekspr blok ['else' (jika | blok)]          // ekspresi; syarat tanpa kurung
 selama     := 'while' ekspr blok
@@ -53,7 +57,7 @@ Pernyataan berakhir di `;`, di `}`, atau saat token berikutnya berada di baris l
 - Kesalahan berposisi: `string tidak ditutup`, `char tidak ditutup`, `char kosong tidak diperbolehkan`, `char hanya boleh satu karakter` (di tanda kutip pembuka), `komentar blok tidak ditutup` (di `/*`), `escape '\q' tidak dikenal`.
 
 ## Belum didukung
-penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `match`, varian enum berdata, `self`/metode dengan penerima, tipe majemuk (`&T`, generik). Parser sudah mengurai string, char, akses `.`, dan literal struct, tetapi pemeriksa menolaknya dengan `string/char/akses '.'/literal struct belum didukung` (di posisi ekspresi) sampai M3b.
+penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, `self`/metode dengan penerima, tipe majemuk (`&T`, generik), pola tuple/rentang/`|`/penjaga `if`. Parser sudah mengurai string, char, akses `.`, literal struct, `match`, varian enum berdata, dan jalur `E::A`, tetapi pemeriksa menolak ekspresinya dengan `string/char/akses '.'/literal struct/match/jalur '::' belum didukung` (di posisi ekspresi) sampai M3b. Medan `data` varian enum sudah diperiksa tipenya (tipe harus dikenal).
 
 ## Tipe (M3, cakupan awal)
 Tipe awal: `Int` (semua `i8..i128`, `u8..u128`, `isize`, `usize`), `Float` (`f32`, `f64`), `Bool`, dan `()` (unit). Pembedaan ukuran bilangan menyusul. Tipe pengguna: nama `struct`/`enum` menjadi `Tipe::Nama(nama)`; dua tipe pengguna sama bila namanya sama.

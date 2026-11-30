@@ -8,7 +8,7 @@ Lontar adalah bahasa pemrograman buatan sendiri: sintaks mirip Rust, tetapi lebi
 
  <h1 align="center">Status</h1>
 
-Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, literal string/char, akses `a.b`, literal struct `P { a: 1 }`, serta deklarasi `struct`, `enum`, `impl`). Pemeriksa tipe sudah berjalan (aturan tipe operator, posisi baris:kolom pada seluruh AST, dan pemeriksaan ekspresi: literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, `periksa_program` untuk fungsi tingkat atas, serta deklarasi `struct`/`enum`/`impl` dengan tipe pengguna sebagai nama tipe); belum ada nilai bertipe pengguna, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
+Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, literal string/char, akses `a.b`, literal struct `P { a: 1 }`, `match` dengan pola, jalur `E::A`, serta deklarasi `struct`, `enum` (varian boleh berdata), `impl`). Pemeriksa tipe sudah berjalan (aturan tipe operator, posisi baris:kolom pada seluruh AST, dan pemeriksaan ekspresi: literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, `periksa_program` untuk fungsi tingkat atas, serta deklarasi `struct`/`enum`/`impl` dengan tipe pengguna sebagai nama tipe); belum ada nilai bertipe pengguna, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
 
 Detail kemajuan ada di [ROADMAP.md](ROADMAP.md), rancangan bahasa di [SPEC.md](SPEC.md).
 
@@ -79,7 +79,7 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `src/lexer.rs` | `tokenisasi`, `Token`, `Jenis` | Mengubah teks sumber menjadi token berposisi: angka (Int/Float, boleh `1_000`), string dan char (dengan escape), nama, kata kunci, operator, pemisah; komentar `//` dan `/* */` dilewati. Token terakhir selalu `Eof`. |
 | `src/tipe.rs` | `Tipe`, `tipe_biner`, `tipe_negasi`, `tipe_tidak` | M3: tipe dasar (`Int`, `Float`, `Bool`, `()`) dan tipe pengguna (`Nama`), pemetaan nama tipe dasar, dan aturan tipe untuk operator. Murni, tanpa posisi; dipakai `src/pemeriksa.rs`. |
 | `src/pemeriksa.rs` | `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` | M3 langkah 4-7: lingkup nama, tabel fungsi, tabel tipe pengguna, dan pemeriksaan literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, serta fungsi tingkat atas, `struct`, `enum`, dan `impl` (nama unik, medan/varian unik, tipe dikenal), dengan kesalahan berposisi. |
-| `src/parser.rs` | `parse_ekspr`, `parse_program`, `Ekspr`, `JenisEkspr`, `Posisi`, `NamaTipe`, `Pernyataan`, `Blok`, `Param`, `Fungsi`, `Medan`, `Struktur`, `Varian`, `Enumerasi`, `Impl`, `Program`, `Op` | Mengubah token menjadi AST; tiap `Ekspr`, deklarasi, dan `NamaTipe` membawa `Posisi` (baris:kolom token pertamanya). `parse_ekspr` mengurai satu ekspresi; `parse_program` mengurai deretan `fn`, `struct`, `enum`, dan `impl` tingkat atas. |
+| `src/parser.rs` | `parse_ekspr`, `parse_program`, `Ekspr`, `JenisEkspr`, `Posisi`, `NamaTipe`, `Pernyataan`, `Blok`, `Param`, `Fungsi`, `Medan`, `Struktur`, `Varian`, `Enumerasi`, `Pola`, `JenisPola`, `Lengan`, `Impl`, `Program`, `Op` | Mengubah token menjadi AST; tiap `Ekspr`, deklarasi, dan `NamaTipe` membawa `Posisi` (baris:kolom token pertamanya). `parse_ekspr` mengurai satu ekspresi; `parse_program` mengurai deretan `fn`, `struct`, `enum`, dan `impl` tingkat atas. |
 | `tests/dasar.rs` | tes integrasi | Memastikan biner mencetak nama dan versi. |
 | `icon.png` | | Ikon proyek (512x512): daun lontar tersenyum dengan lubang tali sebagai mata, diapit `{ }`. Tampil di bagian atas README. |
 | `Cargo.toml`, `Cargo.lock` | | Konfigurasi proyek (edition 2021, tanpa dependensi). |
@@ -88,7 +88,7 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
  
  <h1 align="center">Presedensi operator (rendah ke tinggi)</h1>
 
-`||` → `&&` → perbandingan (`== != < <= > >=`) → `+ -` → `* / %` → unary (`-`, `!`) → panggilan/akses `f(...)`, `a.b` → primer (literal angka/string/char, nama, literal struct, `( )`, `{ }`).
+`||` → `&&` → perbandingan (`== != < <= > >=`) → `+ -` → `* / %` → unary (`-`, `!`) → panggilan/akses `f(...)`, `a.b` → primer (literal angka/string/char, nama, jalur `E::A`, literal struct, `match`, `( )`, `{ }`).
 
 
  <h1 align="center">Dokumen proyek</h1>

@@ -94,6 +94,8 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
         JenisEkspr::Char(_) => Err(galat(e.pos, "char belum didukung")),
         JenisEkspr::Akses { .. } => Err(galat(e.pos, "akses '.' belum didukung")),
         JenisEkspr::LiteralStruct { .. } => Err(galat(e.pos, "literal struct belum didukung")),
+        JenisEkspr::Jalur { .. } => Err(galat(e.pos, "jalur '::' belum didukung")),
+        JenisEkspr::Cocok { .. } => Err(galat(e.pos, "match belum didukung")),
         JenisEkspr::Nama(n) => env
             .cari(n)
             .map(|(t, _)| t)
@@ -388,6 +390,9 @@ fn periksa_deklarasi(p: &Program, env: &Lingkungan) -> Result<(), Kesalahan> {
                     v.pos,
                     format!("varian '{}' pada enum '{}' ganda", v.nama, e.nama),
                 ));
+            }
+            for t in &v.data {
+                selesaikan_tipe(t, env)?;
             }
         }
     }
@@ -1013,5 +1018,26 @@ mod tests {
             assert_eq!(p, pesan);
             assert_eq!((b, k), (1, 1));
         }
+    }
+
+    #[test]
+    fn match_dan_jalur_belum_didukung_berposisi() {
+        for (src, pesan) in [
+            ("match a { _ => 1 }", "match belum didukung"),
+            ("E::A", "jalur '::' belum didukung"),
+        ] {
+            let (p, b, k) = galat_di(src);
+            assert_eq!(p, pesan);
+            assert_eq!((b, k), (1, 1));
+        }
+    }
+
+    #[test]
+    fn data_varian_enum_diperiksa_tipenya() {
+        assert!(periksa_prog(&format!("{SP}enum E {{ A(i32, P), B }}")).is_ok());
+        assert_eq!(
+            galat_prog("enum E { A(Q) }"),
+            ("tipe 'Q' tidak dikenal".to_string(), 1, 12)
+        );
     }
 }

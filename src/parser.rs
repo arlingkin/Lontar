@@ -128,6 +128,16 @@ pub enum JenisEkspr {
         termasuk: bool,
     },
     Balik(Option<Box<Ekspr>>),
+    /// `Tipe::nama` (varian enum; `E::A(1)` = `Panggil` pada `Jalur`). Posisi = nama tipe.
+    Jalur {
+        tipe: String,
+        nama: String,
+    },
+    /// `match nilai { pola => badan, .. }`; posisi = token `match`.
+    Cocok {
+        nilai: Box<Ekspr>,
+        lengan: Vec<Lengan>,
+    },
     /// `sasaran = nilai`; saat ini sasaran selalu `JenisEkspr::Nama`.
     Tugas {
         sasaran: Box<Ekspr>,
@@ -231,15 +241,50 @@ pub struct Struktur {
 }
 sama_tanpa_pos!(Struktur { nama, medan });
 
-/// `pos` = nama varian.
+/// Pola pada lengan `match`; `pos` = token pertama pola.
+#[derive(Debug, Clone)]
+pub struct Pola {
+    pub jenis: JenisPola,
+    pub pos: Posisi,
+}
+sama_tanpa_pos!(Pola { jenis });
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum JenisPola {
+    Int(i64),
+    Bool(bool),
+    Str(String),
+    Char(char),
+    /// Nama pengikat (`x`).
+    Nama(String),
+    /// `_` (cocok dengan apa saja, tanpa mengikat).
+    Semua,
+    /// `Tipe::Varian` atau `Tipe::Varian(p, q)`; `isi` kosong bila tanpa kurung.
+    Varian {
+        tipe: String,
+        nama: String,
+        isi: Vec<Pola>,
+    },
+}
+
+/// Satu lengan `match`: `pola => badan`.
+#[derive(Debug, Clone)]
+pub struct Lengan {
+    pub pola: Pola,
+    pub badan: Ekspr,
+}
+sama_tanpa_pos!(Lengan { pola, badan });
+
+/// Varian `enum`: `A` (tanpa data) atau `A(T, U)` (`data` = tipe tiap data); `pos` = nama varian.
 #[derive(Debug, Clone)]
 pub struct Varian {
     pub nama: String,
+    pub data: Vec<NamaTipe>,
     pub pos: Posisi,
 }
-sama_tanpa_pos!(Varian { nama });
+sama_tanpa_pos!(Varian { nama, data });
 
-/// `enum` dengan varian tanpa data (varian berdata menyusul bersama `match`).
+/// `enum` dengan varian tanpa atau dengan data.
 /// `pos` = token `enum`.
 #[derive(Debug, Clone)]
 pub struct Enumerasi {
@@ -477,8 +522,24 @@ impl<'a> Parser<'a> {
         while self.lihat().jenis != Jenis::RBrace {
             let pos_varian = posisi(self.lihat());
             let nama_varian = self.ident("nama varian")?;
+            let mut data = Vec::new();
+            if self.lihat().jenis == Jenis::LParen {
+                self.maju();
+                loop {
+                    data.push(self.nama_tipe("tipe data varian")?);
+                    if self.lihat().jenis != Jenis::Comma {
+                        break;
+                    }
+                    self.maju();
+                    if self.lihat().jenis == Jenis::RParen {
+                        break;
+                    }
+                }
+                self.harap(Jenis::RParen, "')'")?;
+            }
             varian.push(Varian {
                 nama: nama_varian,
+                data,
                 pos: pos_varian,
             });
             if self.lihat().jenis == Jenis::Comma {
@@ -852,6 +913,106 @@ impl<'a> Parser<'a> {
         Ok(Ekspr::baru(JenisEkspr::LiteralStruct { nama, isi }, pos))
     }
 
+    /// Pola lengan `match`: literal (`-1` boleh), `_`, nama pengikat, `Tipe::Varian[(pola, ..)]`.
+    fn pola(&mut self) -> Result<Pola, Kesalahan> {
+        let t = self.lihat();
+        let pos = posisi(t);
+        let jenis = match &t.jenis {
+            Jenis::Int(n) => JenisPola::Int(*n),
+            Jenis::True => JenisPola::Bool(true),
+            Jenis::False => JenisPola::Bool(false),
+            Jenis::Str(s) => JenisPola::Str(s.clone()),
+            Jenis::Char(c) => JenisPola::Char(*c),
+            Jenis::Minus => {
+                self.maju();
+                let Jenis::Int(n) = self.lihat().jenis else {
+                    return Err(harapan(
+                        "bilangan bulat setelah '-' pada pola",
+                        self.lihat(),
+                    ));
+                };
+                JenisPola::Int(-n)
+            }
+            Jenis::Ident(s) if self.token_ke(1) == Some(&Jenis::ColonColon) => {
+                self.maju();
+                self.maju();
+                let nama = self.ident("nama varian setelah '::'")?;
+                let mut isi = Vec::new();
+                if self.lihat().jenis == Jenis::LParen {
+                    self.maju();
+                    loop {
+                        isi.push(self.pola()?);
+                        if self.lihat().jenis != Jenis::Comma {
+                            break;
+                        }
+                        self.maju();
+                        if self.lihat().jenis == Jenis::RParen {
+                            break;
+                        }
+                    }
+                    self.harap(Jenis::RParen, "')'")?;
+                }
+                return Ok(Pola {
+                    jenis: JenisPola::Varian {
+                        tipe: s.clone(),
+                        nama,
+                        isi,
+                    },
+                    pos,
+                });
+            }
+            Jenis::Ident(s) if s == "_" => JenisPola::Semua,
+            Jenis::Ident(s) => JenisPola::Nama(s.clone()),
+            _ => return Err(harapan("pola", t)),
+        };
+        self.maju();
+        Ok(Pola { jenis, pos })
+    }
+
+    /// `match nilai { pola => badan, .. }`; koma opsional setelah badan berupa blok.
+    fn pencocokan(&mut self) -> Result<Ekspr, Kesalahan> {
+        let pos = posisi(self.lihat());
+        self.maju(); // `match`
+        let nilai = Box::new(self.ekspr_tanpa_struct()?);
+        self.harap(Jenis::LBrace, "'{'")?;
+        let mut lengan = Vec::new();
+        self.dengan_struct(|p| {
+            while p.lihat().jenis != Jenis::RBrace {
+                let pola = p.pola()?;
+                p.harap(Jenis::FatArrow, "'=>'")?;
+                let badan = if p.lihat().jenis == Jenis::LBrace {
+                    let pos_blok = posisi(p.lihat());
+                    Ekspr::baru(JenisEkspr::Blok(p.isi_blok()?), pos_blok)
+                } else {
+                    p.ekspr()?
+                };
+                let seperti_blok = matches!(
+                    badan.jenis,
+                    JenisEkspr::Blok(_)
+                        | JenisEkspr::Jika { .. }
+                        | JenisEkspr::Selama { .. }
+                        | JenisEkspr::Untuk { .. }
+                        | JenisEkspr::Cocok { .. }
+                );
+                lengan.push(Lengan { pola, badan });
+                if p.lihat().jenis == Jenis::Comma {
+                    p.maju();
+                } else if p.lihat().jenis != Jenis::RBrace && !seperti_blok {
+                    return Err(harapan("',' atau '}'", p.lihat()));
+                }
+            }
+            Ok(())
+        })?;
+        self.harap(Jenis::RBrace, "'}'")?;
+        Ok(Ekspr::baru(JenisEkspr::Cocok { nilai, lengan }, pos))
+    }
+
+    /// Jenis token `n` posisi di depan (`0` = token sekarang); `None` melewati akhir.
+    fn token_ke(&self, n: usize) -> Option<&'a Jenis> {
+        let toks: &'a [Token] = self.token;
+        toks.get(self.pos + n).map(|t| &t.jenis)
+    }
+
     fn primer(&mut self) -> Result<Ekspr, Kesalahan> {
         let t = self.lihat();
         let pos = posisi(t);
@@ -862,6 +1023,14 @@ impl<'a> Parser<'a> {
             Jenis::False => JenisEkspr::Bool(false),
             Jenis::Str(s) => JenisEkspr::Str(s.clone()),
             Jenis::Char(c) => JenisEkspr::Char(*c),
+            Jenis::Match => return self.pencocokan(),
+            Jenis::Ident(s) if self.token_ke(1) == Some(&Jenis::ColonColon) => {
+                let tipe = s.clone();
+                self.maju();
+                self.maju();
+                let nama = self.ident("nama varian setelah '::'")?;
+                return Ok(Ekspr::baru(JenisEkspr::Jalur { tipe, nama }, pos));
+            }
             Jenis::Ident(_) if self.awal_literal_struct() => return self.literal_struct(),
             Jenis::Ident(s) => JenisEkspr::Nama(s.clone()),
             Jenis::LBrace => {
@@ -2066,5 +2235,244 @@ mod tests {
         let e = parse("P { a: 1 b: 2 }").unwrap_err();
         assert_eq!(e.pesan, "diharapkan '}', ditemukan nama 'b'");
         assert_eq!((e.baris, e.kolom), (1, 10));
+    }
+
+    fn pola(j: JenisPola) -> Pola {
+        Pola {
+            jenis: j,
+            pos: p0(),
+        }
+    }
+
+    fn lengan(j: JenisPola, badan: Ekspr) -> Lengan {
+        Lengan {
+            pola: pola(j),
+            badan,
+        }
+    }
+
+    fn cocok(nilai: Ekspr, lengan: Vec<Lengan>) -> Ekspr {
+        ekspr(JenisEkspr::Cocok {
+            nilai: Box::new(nilai),
+            lengan,
+        })
+    }
+
+    fn pola_varian(tipe: &str, nama: &str, isi: Vec<Pola>) -> JenisPola {
+        JenisPola::Varian {
+            tipe: s(tipe),
+            nama: s(nama),
+            isi,
+        }
+    }
+
+    #[test]
+    fn match_dengan_pola_literal_dan_semua() {
+        assert_eq!(
+            parse("match x { 1 => 2, _ => 3 }").unwrap(),
+            cocok(
+                nama("x"),
+                vec![
+                    lengan(JenisPola::Int(1), int(2)),
+                    lengan(JenisPola::Semua, int(3))
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn pola_bilangan_negatif_bool_string_char_dan_nama() {
+        let Ekspr {
+            jenis: JenisEkspr::Cocok { lengan, .. },
+            ..
+        } = parse("match x { -1 => 0, true => 0, \"a\" => 0, 'b' => 0, n => n }").unwrap()
+        else {
+            panic!("diharapkan Cocok");
+        };
+        let pola: Vec<JenisPola> = lengan.into_iter().map(|l| l.pola.jenis).collect();
+        assert_eq!(
+            pola,
+            vec![
+                JenisPola::Int(-1),
+                JenisPola::Bool(true),
+                JenisPola::Str(s("a")),
+                JenisPola::Char('b'),
+                JenisPola::Nama(s("n")),
+            ]
+        );
+    }
+
+    #[test]
+    fn pola_varian_dengan_dan_tanpa_data_serta_bersarang() {
+        assert_eq!(
+            parse("match x { E::A(a, _) => a, E::B => 0, E::C(F::D(1),) => 1 }").unwrap(),
+            cocok(
+                nama("x"),
+                vec![
+                    lengan(
+                        pola_varian(
+                            "E",
+                            "A",
+                            vec![pola(JenisPola::Nama(s("a"))), pola(JenisPola::Semua)]
+                        ),
+                        nama("a")
+                    ),
+                    lengan(pola_varian("E", "B", vec![]), int(0)),
+                    lengan(
+                        pola_varian(
+                            "E",
+                            "C",
+                            vec![pola(pola_varian("F", "D", vec![pola(JenisPola::Int(1))]))]
+                        ),
+                        int(1)
+                    ),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn match_koma_akhir_blok_tanpa_koma_dan_kosong() {
+        assert!(parse("match x { 1 => 2, _ => 3, }").is_ok());
+        assert_eq!(
+            parse("match x { 1 => { 2 } _ => 3 }").unwrap(),
+            cocok(
+                nama("x"),
+                vec![
+                    lengan(
+                        JenisPola::Int(1),
+                        ekspr(JenisEkspr::Blok(blok_nilai(int(2))))
+                    ),
+                    lengan(JenisPola::Semua, int(3))
+                ]
+            )
+        );
+        assert_eq!(parse("match x {}").unwrap(), cocok(nama("x"), vec![]));
+    }
+
+    #[test]
+    fn match_nilai_tanpa_struct_tetapi_badan_dan_kurung_boleh() {
+        assert!(parse("match x { _ => P { a: 1 } }").is_ok());
+        assert!(parse("match (P { a: 1 }) { _ => 0 }").is_ok());
+        let e = parse("match P { a: 1 } { _ => 0 }").unwrap_err();
+        assert!(e.pesan.contains("diharapkan"), "{}", e);
+    }
+
+    #[test]
+    fn match_sebagai_nilai_let_dan_pernyataan() {
+        let b = badan("let y = match x { _ => 1 }\ny").unwrap();
+        assert!(matches!(
+            &b.pernyataan[0],
+            Pernyataan::Let {
+                nilai: Ekspr {
+                    jenis: JenisEkspr::Cocok { .. },
+                    ..
+                },
+                ..
+            }
+        ));
+        assert_eq!(b.nilai, Some(Box::new(nama("y"))));
+        let b = badan("match x { _ => 1 }\nx").unwrap();
+        assert!(matches!(
+            &b.pernyataan[0],
+            Pernyataan::Ekspresi(Ekspr {
+                jenis: JenisEkspr::Cocok { .. },
+                ..
+            })
+        ));
+        assert_eq!(b.nilai, Some(Box::new(nama("x"))));
+    }
+
+    #[test]
+    fn posisi_match_dan_pola() {
+        let e = parse("match x { 1 => 2 }").unwrap();
+        assert_eq!((e.pos.baris, e.pos.kolom), (1, 1));
+        let JenisEkspr::Cocok { lengan, .. } = e.jenis else {
+            panic!("diharapkan Cocok");
+        };
+        assert_eq!(
+            (lengan[0].pola.pos.baris, lengan[0].pola.pos.kolom),
+            (1, 11)
+        );
+    }
+
+    #[test]
+    fn kesalahan_match() {
+        let k = |src: &str| {
+            let e = parse(src).unwrap_err();
+            (e.pesan, e.baris, e.kolom)
+        };
+        let (pesan, b, kol) = k("match x { 1 => 2 _ => 3 }");
+        assert_eq!(pesan, "diharapkan ',' atau '}', ditemukan nama '_'");
+        assert_eq!((b, kol), (1, 18));
+        let (pesan, b, kol) = k("match x { 1 2 }");
+        assert_eq!(pesan, "diharapkan '=>', ditemukan angka '2'");
+        assert_eq!((b, kol), (1, 13));
+        let (pesan, b, kol) = k("match x { + => 1 }");
+        assert!(pesan.starts_with("diharapkan pola, ditemukan"), "{}", pesan);
+        assert_eq!((b, kol), (1, 11));
+        let (pesan, b, kol) = k("match x { - a => 1 }");
+        assert!(
+            pesan.starts_with("diharapkan bilangan bulat setelah '-' pada pola"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, kol), (1, 13));
+        let (pesan, _, _) = k("match x { 1 => 2");
+        assert!(pesan.starts_with("diharapkan ',' atau '}'"), "{}", pesan);
+    }
+
+    #[test]
+    fn jalur_dan_konstruksi_varian() {
+        let jalur = ekspr(JenisEkspr::Jalur {
+            tipe: s("E"),
+            nama: s("A"),
+        });
+        assert_eq!(parse("E::A").unwrap(), jalur);
+        assert_eq!(
+            parse("E::A(1, 2)").unwrap(),
+            panggil(jalur, vec![int(1), int(2)])
+        );
+        let e = parse("E::").unwrap_err();
+        assert!(
+            e.pesan.starts_with("diharapkan nama varian setelah '::'"),
+            "{}",
+            e
+        );
+        assert_eq!((e.baris, e.kolom), (1, 4));
+    }
+
+    #[test]
+    fn enum_varian_berdata() {
+        let p = prog("enum E { A(i32, bool), B, C(f64,) }").unwrap();
+        assert_eq!(
+            p.enumerasi[0].varian,
+            vec![
+                Varian {
+                    nama: s("A"),
+                    data: vec![tn("i32"), tn("bool")],
+                    pos: p0()
+                },
+                Varian {
+                    nama: s("B"),
+                    data: vec![],
+                    pos: p0()
+                },
+                Varian {
+                    nama: s("C"),
+                    data: vec![tn("f64")],
+                    pos: p0()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn enum_varian_data_salah() {
+        let e = prog("enum E { A() }").unwrap_err();
+        assert!(e.pesan.starts_with("diharapkan tipe data varian"), "{}", e);
+        assert_eq!((e.baris, e.kolom), (1, 12));
+        let e = prog("enum E { A(i32 }").unwrap_err();
+        assert!(e.pesan.starts_with("diharapkan ')'"), "{}", e);
     }
 }
