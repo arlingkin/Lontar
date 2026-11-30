@@ -6,13 +6,14 @@
 
 Lontar adalah bahasa pemrograman buatan sendiri: sintaks mirip Rust, tetapi lebih ringan (tanpa borrow checker dan lifetime), dengan pesan kesalahan berbahasa Indonesia lengkap dengan nomor baris dan kolom. Kompilernya ditulis dalam Rust tanpa dependensi eksternal.
 
-## Status
+ <h1 align="center">Status</h1>
 
 Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, literal string/char, akses `a.b`, literal struct `P { a: 1 }`, serta deklarasi `struct`, `enum`, `impl`). Pemeriksa tipe sudah berjalan (aturan tipe operator, posisi baris:kolom pada seluruh AST, dan pemeriksaan ekspresi: literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, `periksa_program` untuk fungsi tingkat atas, serta deklarasi `struct`/`enum`/`impl` dengan tipe pengguna sebagai nama tipe); belum ada nilai bertipe pengguna, IR, backend, maupun cara menjalankan program Lontar. `cargo run` baru mencetak versi.
 
 Detail kemajuan ada di [ROADMAP.md](ROADMAP.md), rancangan bahasa di [SPEC.md](SPEC.md).
 
-## Contoh sintaks yang sudah bisa diurai
+
+ <h1 align="center">Contoh sintaks yang sudah bisa diurai</h1>
 
 ```rust
 fn tambah(a: i32, b: i32) -> i32 {
@@ -67,7 +68,8 @@ Contoh pesan kesalahan untuk `fn f( {`:
 kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 ```
 
-## Daftar kode
+
+ <h1 align="center">Daftar kode</h1>
 
 | Berkas | Isi utama | Penjelasan |
 |---|---|---|
@@ -83,18 +85,21 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `Cargo.toml`, `Cargo.lock` | | Konfigurasi proyek (edition 2021, tanpa dependensi). |
 | `.github/workflows/ci.yml` | | CI GitHub Actions: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable, dijalankan setiap push ke `main` dan pada PR. |
 
-### Presedensi operator (rendah ke tinggi)
+ 
+ <h1 align="center">Presedensi operator (rendah ke tinggi)</h1>
 
 `||` → `&&` → perbandingan (`== != < <= > >=`) → `+ -` → `* / %` → unary (`-`, `!`) → panggilan/akses `f(...)`, `a.b` → primer (literal angka/string/char, nama, literal struct, `( )`, `{ }`).
 
-## Dokumen proyek
 
+ <h1 align="center">Dokumen proyek</h1>
+ 
 | Berkas | Fungsi |
 |---|---|
 | `SPEC.md` | Rancangan dan tata bahasa bahasa Lontar |
 | `ROADMAP.md` | Memori antar sesi: status, keputusan, checklist, tugas berikutnya |
 | `CLAUDE.md` | Instruksi kerja untuk asisten AI yang membantu membangun proyek ini |
 
-## Lisensi
+
+ <h1 align="center"> Lisensi</h1>
 
 Apache-2.0, lihat [LICENSE](LICENSE).
