@@ -4,7 +4,10 @@
 //! `enum`, `impl`). Berhenti di kesalahan pertama.
 
 use crate::kesalahan::Kesalahan;
-use crate::parser::{Blok, Ekspr, Fungsi, Impl, JenisEkspr, NamaTipe, Pernyataan, Posisi, Program};
+use crate::parser::{
+    Blok, Ekspr, Fungsi, Impl, JenisEkspr, JenisPola, Lengan, NamaTipe, Pernyataan, Pola, Posisi,
+    Program,
+};
 use crate::tipe::{tipe_biner, tipe_negasi, tipe_tidak, Tipe};
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +17,7 @@ pub struct Lingkungan {
     fungsi: HashMap<String, (Vec<Tipe>, Tipe)>,
     tipe_pengguna: HashSet<String>,
     struktur: HashMap<String, Vec<(String, Tipe)>>,
+    enumerasi: HashMap<String, Vec<(String, Vec<Tipe>)>>,
     balik: Option<Tipe>,
 }
 
@@ -31,6 +35,7 @@ impl Lingkungan {
             fungsi: HashMap::new(),
             tipe_pengguna: HashSet::new(),
             struktur: HashMap::new(),
+            enumerasi: HashMap::new(),
             balik: None,
         }
     }
@@ -78,6 +83,15 @@ impl Lingkungan {
 
     pub fn cari_struktur(&self, nama: &str) -> Option<Vec<(String, Tipe)>> {
         self.struktur.get(nama).cloned()
+    }
+
+    /// Menyimpan varian `enum` (urutan deklarasi) beserta tipe datanya.
+    pub fn definisikan_enum(&mut self, nama: &str, varian: Vec<(String, Vec<Tipe>)>) {
+        self.enumerasi.insert(nama.to_string(), varian);
+    }
+
+    pub fn cari_enum(&self, nama: &str) -> Option<Vec<(String, Vec<Tipe>)>> {
+        self.enumerasi.get(nama).cloned()
     }
 
     pub fn punya_tipe(&self, nama: &str) -> bool {
@@ -166,8 +180,44 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             }
             Ok(Tipe::Nama(nama.clone()))
         }
-        JenisEkspr::Jalur { .. } => Err(galat(e.pos, "jalur '::' belum didukung")),
-        JenisEkspr::Cocok { .. } => Err(galat(e.pos, "match belum didukung")),
+        JenisEkspr::Jalur { tipe, nama } => {
+            let data = varian_enum(e.pos, tipe, nama, env, false)?;
+            if !data.is_empty() {
+                return Err(galat(
+                    e.pos,
+                    format!(
+                        "varian '{0}::{1}' berdata; gunakan '{0}::{1}(..)'",
+                        tipe, nama
+                    ),
+                ));
+            }
+            Ok(Tipe::Nama(tipe.clone()))
+        }
+        JenisEkspr::Cocok { nilai, lengan } => {
+            let t = periksa_ekspr(nilai, env)?;
+            let mut hasil: Option<Tipe> = None;
+            for c in lengan {
+                env.masuk();
+                let r = periksa_lengan(c, &t, env);
+                env.keluar();
+                let tb = r?;
+                match &hasil {
+                    None => hasil = Some(tb),
+                    Some(h) if *h != tb => {
+                        return Err(galat(
+                            c.badan.pos,
+                            format!(
+                            "cabang match bertipe {} tidak cocok dengan cabang pertama bertipe {}",
+                            tb, h
+                        ),
+                        ))
+                    }
+                    Some(_) => {}
+                }
+            }
+            periksa_lengkap(e.pos, &t, lengan, env)?;
+            Ok(hasil.unwrap_or(Tipe::Unit))
+        }
         JenisEkspr::Nama(n) => env
             .cari(n)
             .map(|(t, _)| t)
@@ -300,13 +350,38 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             Ok(Tipe::Unit)
         }
         JenisEkspr::Panggil { fungsi, arg } => {
+            if let JenisEkspr::Jalur { tipe, nama } = &fungsi.jenis {
+                let data = varian_enum(fungsi.pos, tipe, nama, env, false)?;
+                if arg.len() != data.len() {
+                    return Err(galat(
+                        e.pos,
+                        format!(
+                            "varian '{}::{}' butuh {} data, diberi {}",
+                            tipe,
+                            nama,
+                            data.len(),
+                            arg.len()
+                        ),
+                    ));
+                }
+                for (a, d) in arg.iter().zip(&data) {
+                    let t = periksa_ekspr(a, env)?;
+                    if t != *d {
+                        return Err(galat(
+                            a.pos,
+                            format!(
+                                "argumen bertipe {} tidak cocok dengan data varian bertipe {}",
+                                t, d
+                            ),
+                        ));
+                    }
+                }
+                return Ok(Tipe::Nama(tipe.clone()));
+            }
             let nama = match &fungsi.jenis {
                 JenisEkspr::Nama(n) => n,
                 JenisEkspr::Akses { .. } => {
                     return Err(galat(fungsi.pos, "pemanggilan metode belum didukung"))
-                }
-                JenisEkspr::Jalur { .. } => {
-                    return Err(galat(fungsi.pos, "jalur '::' belum didukung"))
                 }
                 _ => return Err(galat(fungsi.pos, "hanya nama fungsi yang dapat dipanggil")),
             };
@@ -338,6 +413,143 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             }
             Ok(balik)
         }
+    }
+}
+
+/// Tipe data varian `tipe::nama`. Di ekspresi, `tipe` non-enum = fungsi terkait (belum
+/// didukung); di pola (`pola` = true) = bukan enum.
+fn varian_enum(
+    pos: Posisi,
+    tipe: &str,
+    nama: &str,
+    env: &Lingkungan,
+    pola: bool,
+) -> Result<Vec<Tipe>, Kesalahan> {
+    if let Some(varian) = env.cari_enum(tipe) {
+        return varian
+            .into_iter()
+            .find(|(n, _)| n == nama)
+            .map(|(_, d)| d)
+            .ok_or_else(|| {
+                galat(
+                    pos,
+                    format!("enum '{}' tidak punya varian '{}'", tipe, nama),
+                )
+            });
+    }
+    let dikenal = Tipe::dari_nama(tipe).is_some() || env.punya_tipe(tipe);
+    Err(galat(
+        pos,
+        match (dikenal, pola) {
+            (true, true) => format!("'{}' bukan enum", tipe),
+            (true, false) => format!("fungsi terkait '{}::{}' belum didukung", tipe, nama),
+            (false, _) => format!("tipe '{}' tidak dikenal", tipe),
+        },
+    ))
+}
+
+/// Memeriksa pola terhadap tipe nilai dan mendefinisikan pengikatnya (tidak `mut`).
+fn periksa_pola(
+    p: &Pola,
+    t: &Tipe,
+    env: &mut Lingkungan,
+    ikat: &mut Vec<String>,
+) -> Result<(), Kesalahan> {
+    let salah = |tp: &dyn std::fmt::Display| {
+        galat(
+            p.pos,
+            format!("pola bertipe {} tidak cocok dengan nilai bertipe {}", tp, t),
+        )
+    };
+    let literal = |tp: Tipe| if *t == tp { Ok(()) } else { Err(salah(&tp)) };
+    match &p.jenis {
+        JenisPola::Semua => Ok(()),
+        JenisPola::Int(_) => literal(Tipe::Int),
+        JenisPola::Bool(_) => literal(Tipe::Bool),
+        JenisPola::Str(_) => literal(Tipe::Str),
+        JenisPola::Char(_) => literal(Tipe::Char),
+        JenisPola::Nama(n) => {
+            if ikat.contains(n) {
+                return Err(galat(p.pos, format!("nama '{}' ganda dalam pola", n)));
+            }
+            ikat.push(n.clone());
+            env.definisikan(n, t.clone(), false);
+            Ok(())
+        }
+        JenisPola::Varian {
+            tipe,
+            nama: varian,
+            isi,
+        } => {
+            let data = varian_enum(p.pos, tipe, varian, env, true)?;
+            if *t != Tipe::Nama(tipe.clone()) {
+                return Err(salah(tipe));
+            }
+            if isi.len() != data.len() {
+                return Err(galat(
+                    p.pos,
+                    format!(
+                        "varian '{}::{}' butuh {} data, diberi {}",
+                        tipe,
+                        varian,
+                        data.len(),
+                        isi.len()
+                    ),
+                ));
+            }
+            for (sp, d) in isi.iter().zip(&data) {
+                periksa_pola(sp, d, env, ikat)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Satu cabang `match`: pola (pengikat berlaku di badan), lalu tipe badan.
+fn periksa_lengan(c: &Lengan, t: &Tipe, env: &mut Lingkungan) -> Result<Tipe, Kesalahan> {
+    let mut ikat = Vec::new();
+    periksa_pola(&c.pola, t, env, &mut ikat)?;
+    periksa_ekspr(&c.badan, env)
+}
+
+/// Kelengkapan sederhana: ada `_`/pengikat; atau `true` dan `false`; atau tiap varian enum
+/// punya cabang dengan sub-pola `_`/pengikat saja.
+fn periksa_lengkap(
+    pos: Posisi,
+    t: &Tipe,
+    lengan: &[Lengan],
+    env: &Lingkungan,
+) -> Result<(), Kesalahan> {
+    let sembarang = |p: &Pola| matches!(p.jenis, JenisPola::Semua | JenisPola::Nama(_));
+    if lengan.iter().any(|c| sembarang(&c.pola)) {
+        return Ok(());
+    }
+    let tak_lengkap = |hilang: String| galat(pos, format!("match tidak lengkap: {}", hilang));
+    let tambah_semua = "tambahkan cabang '_'".to_string();
+    let hilang = match t {
+        Tipe::Bool => [true, false]
+            .into_iter()
+            .find(|b| !lengan.iter().any(|c| c.pola.jenis == JenisPola::Bool(*b)))
+            .map(|b| format!("nilai '{}' belum tercakup", b)),
+        Tipe::Nama(n) => match env.cari_enum(n) {
+            Some(varian) => varian
+                .into_iter()
+                .map(|(v, _)| v)
+                .find(|v| {
+                    !lengan.iter().any(|c| {
+                        matches!(&c.pola.jenis,
+                            JenisPola::Varian { nama: varian, isi, .. }
+                                if varian == v && isi.iter().all(|p| sembarang(p)))
+                    })
+                })
+                .map(|v| format!("varian '{}::{}' belum tercakup", n, v)),
+            None => Some(tambah_semua),
+        },
+        _ => Some(tambah_semua),
+    };
+    match hilang {
+        Some(h) => Err(tak_lengkap(h)),
+        None => Ok(()),
     }
 }
 
@@ -464,6 +676,7 @@ fn periksa_deklarasi(p: &Program, env: &mut Lingkungan) -> Result<(), Kesalahan>
         env.definisikan_struktur(&s.nama, medan);
     }
     for e in &p.enumerasi {
+        let mut tabel = Vec::new();
         for (i, v) in e.varian.iter().enumerate() {
             if e.varian[..i].iter().any(|q| q.nama == v.nama) {
                 return Err(galat(
@@ -471,10 +684,13 @@ fn periksa_deklarasi(p: &Program, env: &mut Lingkungan) -> Result<(), Kesalahan>
                     format!("varian '{}' pada enum '{}' ganda", v.nama, e.nama),
                 ));
             }
+            let mut data = Vec::new();
             for t in &v.data {
-                selesaikan_tipe(t, env)?;
+                data.push(selesaikan_tipe(t, env)?);
             }
+            tabel.push((v.nama.clone(), data));
         }
+        env.definisikan_enum(&e.nama, tabel);
     }
     Ok(())
 }
@@ -1087,17 +1303,10 @@ mod tests {
     }
 
     #[test]
-    fn match_dan_jalur_belum_didukung_berposisi() {
-        for (src, pesan) in [
-            ("match a { _ => 1 }", "match belum didukung"),
-            ("E::A", "jalur '::' belum didukung"),
-            ("E::A(1)", "jalur '::' belum didukung"),
-            ("a.b(c)", "pemanggilan metode belum didukung"),
-        ] {
-            let (p, b, k) = galat_di(src);
-            assert_eq!(p, pesan);
-            assert_eq!((b, k), (1, 1));
-        }
+    fn pemanggilan_metode_belum_didukung_berposisi() {
+        let (p, b, k) = galat_di("a.b(c)");
+        assert_eq!(p, "pemanggilan metode belum didukung");
+        assert_eq!((b, k), (1, 1));
     }
 
     #[test]
@@ -1275,5 +1484,187 @@ mod tests {
             ),
             Ok(())
         );
+    }
+
+    const ES: &str = "enum E { A(i32, bool), B }\n";
+
+    fn prog_e(isi: &str) -> Result<(), Kesalahan> {
+        periksa_prog(&format!("{}{}", ES, isi))
+    }
+
+    fn galat_e(isi: &str) -> (String, usize, usize) {
+        galat_prog(&format!("{}{}", ES, isi))
+    }
+
+    #[test]
+    fn lingkungan_enum() {
+        let mut env = Lingkungan::baru();
+        assert_eq!(env.cari_enum("E"), None);
+        env.definisikan_enum("E", vec![("A".to_string(), vec![Tipe::Int])]);
+        assert_eq!(
+            env.cari_enum("E"),
+            Some(vec![("A".to_string(), vec![Tipe::Int])])
+        );
+    }
+
+    #[test]
+    fn varian_dikonstruksi_dan_bertipe_enum() {
+        assert_eq!(prog_e("fn f() -> E { E::B }"), Ok(()));
+        assert_eq!(prog_e("fn f() -> E { E::A(1, true) }"), Ok(()));
+        assert_eq!(prog_e("fn f(e: E) -> E { e }"), Ok(()));
+        let (pesan, _, _) = galat_e("fn g() -> i32 { E::B }");
+        assert!(pesan.contains("tidak cocok"), "{}", pesan);
+    }
+
+    #[test]
+    fn varian_salah_ditolak_berposisi() {
+        let (pesan, b, k) = galat_e("fn f() -> E { E::Z }");
+        assert!(
+            pesan.contains("enum 'E' tidak punya varian 'Z'"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 15));
+        let (pesan, b, k) = galat_e("fn f() -> E { E::A }");
+        assert!(pesan.contains("berdata"), "{}", pesan);
+        assert_eq!((b, k), (2, 15));
+        let (pesan, b, k) = galat_e("fn f() -> E { E::A(1) }");
+        assert!(pesan.contains("butuh 2 data, diberi 1"), "{}", pesan);
+        assert_eq!((b, k), (2, 15));
+        let (pesan, b, k) = galat_e("fn f() -> E { E::A(1, 2) }");
+        assert!(
+            pesan.contains("tidak cocok dengan data varian"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 23));
+        let (pesan, _, _) = galat_e("fn f() -> E { E::B(1) }");
+        assert!(pesan.contains("butuh 0 data, diberi 1"), "{}", pesan);
+    }
+
+    #[test]
+    fn jalur_tipe_tak_dikenal_atau_fungsi_terkait() {
+        let (pesan, b, k) = galat_prog("fn f() { Foo::A }");
+        assert!(pesan.contains("tipe 'Foo' tidak dikenal"), "{}", pesan);
+        assert_eq!((b, k), (1, 10));
+        let (pesan, b, k) = galat_prog("struct P { x: i32 }\nfn f() { P::new() }");
+        assert!(
+            pesan.contains("fungsi terkait 'P::new' belum didukung"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 10));
+    }
+
+    #[test]
+    fn match_literal_dengan_semua() {
+        assert_eq!(
+            periksa_prog("fn f(n: i32) -> i32 { match n { 0 => 1, _ => 2 } }"),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog("fn f(s: str) -> i32 { match s { \"a\" => 1, _ => 2 } }"),
+            Ok(())
+        );
+        assert_eq!(
+            periksa_prog("fn f(c: char) -> i32 { match c { 'a' => 1, x => 2 } }"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn match_enum_lengkap_dengan_pengikat_bertipe() {
+        assert_eq!(
+            prog_e("fn f(e: E) -> i32 { match e { E::A(x, ok) => if ok { x } else { 0 }, E::B => 0 } }"),
+            Ok(())
+        );
+        assert_eq!(
+            prog_e("fn f(e: E) -> i32 { let r = match e { E::A(x, _) => x, E::B => 0 }; r }"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn match_bool_lengkap_dan_tidak() {
+        assert_eq!(
+            periksa_prog("fn f(b: bool) -> i32 { match b { true => 1, false => 0 } }"),
+            Ok(())
+        );
+        let (pesan, b, k) = galat_prog("fn f(b: bool) -> i32 { match b { true => 1 } }");
+        assert!(pesan.contains("nilai 'false' belum tercakup"), "{}", pesan);
+        assert_eq!((b, k), (1, 24));
+    }
+
+    #[test]
+    fn match_enum_tidak_lengkap() {
+        let (pesan, b, k) = galat_e("fn f(e: E) -> i32 { match e { E::B => 0 } }");
+        assert!(pesan.contains("varian 'E::A' belum tercakup"), "{}", pesan);
+        assert_eq!((b, k), (2, 21));
+        let (pesan, _, _) = galat_e("fn f(e: E) -> i32 { match e { E::A(1, _) => 1, E::B => 0 } }");
+        assert!(pesan.contains("varian 'E::A' belum tercakup"), "{}", pesan);
+    }
+
+    #[test]
+    fn match_int_tanpa_semua_dan_tanpa_cabang() {
+        let (pesan, _, _) = galat_prog("fn f(n: i32) -> i32 { match n { 0 => 1 } }");
+        assert!(pesan.contains("tambahkan cabang '_'"), "{}", pesan);
+        let (pesan, _, _) = galat_e("fn f(e: E) { match e { } }");
+        assert!(pesan.contains("match tidak lengkap"), "{}", pesan);
+    }
+
+    #[test]
+    fn pola_tipe_salah_ditolak_berposisi() {
+        let (pesan, b, k) = galat_prog("fn f(n: i32) -> i32 { match n { true => 1, _ => 2 } }");
+        assert!(
+            pesan.contains("pola bertipe Bool tidak cocok dengan nilai bertipe Int"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (1, 33));
+        let (pesan, _, _) = galat_e("fn f(n: i32) -> i32 { match n { E::B => 1, _ => 2 } }");
+        assert!(pesan.contains("pola bertipe E tidak cocok"), "{}", pesan);
+    }
+
+    #[test]
+    fn pola_varian_salah_ditolak_berposisi() {
+        let (pesan, b, k) = galat_e("fn f(e: E) -> i32 { match e { E::Z => 0, _ => 1 } }");
+        assert!(
+            pesan.contains("enum 'E' tidak punya varian 'Z'"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (2, 31));
+        let (pesan, b, k) = galat_e("fn f(e: E) -> i32 { match e { E::A(x) => 0, _ => 1 } }");
+        assert!(pesan.contains("butuh 2 data, diberi 1"), "{}", pesan);
+        assert_eq!((b, k), (2, 31));
+        let (pesan, _, _) =
+            galat_prog("struct P { x: i32 }\nfn f(p: P) -> i32 { match p { P::x => 0, _ => 1 } }");
+        assert!(pesan.contains("'P' bukan enum"), "{}", pesan);
+    }
+
+    #[test]
+    fn cabang_match_beda_tipe_ditandai_di_badan() {
+        let (pesan, b, k) = galat_prog("fn f(n: i32) -> i32 { match n { 0 => 1, _ => true } }");
+        assert!(pesan.contains("cabang match bertipe Bool"), "{}", pesan);
+        assert_eq!((b, k), (1, 46));
+    }
+
+    #[test]
+    fn pengikat_berlaku_di_badan_dan_tidak_bocor_atau_mut() {
+        assert_eq!(
+            periksa_prog("fn f(n: i32) -> i32 { match n { m => m + 1 } }"),
+            Ok(())
+        );
+        let (pesan, _, _) = galat_prog("fn f(n: i32) -> i32 { match n { m => 1 }; m }");
+        assert!(pesan.contains("'m' belum didefinisikan"), "{}", pesan);
+        let (pesan, _, _) = galat_prog("fn f(n: i32) { match n { m => { m = 2 } } }");
+        assert!(pesan.contains("'m' tidak dapat diubah"), "{}", pesan);
+    }
+
+    #[test]
+    fn pengikat_ganda_dalam_satu_pola_ditolak() {
+        let (pesan, b, k) = galat_e("fn f(e: E) -> i32 { match e { E::A(x, x) => 1, E::B => 0 } }");
+        assert!(pesan.contains("nama 'x' ganda dalam pola"), "{}", pesan);
+        assert_eq!((b, k), (2, 39));
     }
 }
