@@ -1075,8 +1075,10 @@ mod tests {
         let h = program(src).unwrap();
         let a = nilai_badan(&h.fungsi[0]);
         assert_eq!(a.tipe, Tipe::Nama("E".into()));
-        assert!(matches!(&a.jenis, JenisIr::Varian { enumerasi, varian, arg }
-            if enumerasi == "E" && varian == "A" && arg.is_empty()));
+        assert!(
+            matches!(&a.jenis, JenisIr::Varian { enumerasi, varian, arg }
+            if enumerasi == "E" && varian == "A" && arg.is_empty())
+        );
         let b = nilai_badan(&h.fungsi[1]);
         assert_eq!(b.tipe, Tipe::Nama("E".into()));
         match &b.jenis {
