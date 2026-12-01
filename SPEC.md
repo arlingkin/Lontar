@@ -98,6 +98,13 @@ Sudah ada (langkah 4-7): `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa
 ## Arsitektur kompiler
 Sumber -> lexer -> parser dan AST -> pemeriksa tipe -> IR sederhana -> backend.
 
+## IR (M4, sebagian diimplementasi)
+`src/ir.rs`: `Ir { jenis: JenisIr, tipe: Tipe }`, pohon ekspresi berketik tanpa posisi, diturunkan dari AST yang sudah lolos pemeriksa. Tipe tiap node dihitung saat turun dengan aturan `src/tipe.rs` dan tipe nama dari `Lingkungan` (hasilnya sama dengan `periksa_ekspr`). `turunkan_ekspr(&Ekspr, &mut Lingkungan) -> Result<Ir, Kesalahan>` mencakup:
+- literal `Int`/`Float`/`Bool`/`Str`/`Char`; `Nama` (tipe dari `Lingkungan`; tak ada: `nama 'x' belum didefinisikan`).
+- `Negasi`, `Tidak`, `Biner { op, kiri, kanan }` (tipe tak cocok: pesan aturan tipe, di posisi ekspresi).
+- `Blok { pernyataan, nilai }`: `PernyataanIr::Let { nama, ubah, nilai }` atau `Ekspresi`; tipe blok = tipe `nilai`, atau `()`; `let` hanya berlaku di blok itu.
+Jenis lain (`if`, `while`, `for`, panggilan, akses, struct, `match`, penugasan, `return`) ditolak: `ekspresi ini belum dapat diturunkan ke IR` di posisi ekspresi. Keputusan: IR membawa tipe tiap ekspresi (backend tidak menghitung ulang). Fungsi, `struct`, `enum`, `match`, metode menyusul di M4 langkah 2-3.
+
 ## Tahapan backend
 Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan kandidat pertama; backend lain ditambahkan berdasarkan kebutuhan dan tes.
 
