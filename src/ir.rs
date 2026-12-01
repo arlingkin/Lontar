@@ -409,7 +409,10 @@ fn varian_data(
             return Ok(data);
         }
     }
-    Err(galat(pos, format!("enum '{}' tidak punya varian '{}'", tipe, nama)))
+    Err(galat(
+        pos,
+        format!("enum '{}' tidak punya varian '{}'", tipe, nama),
+    ))
 }
 
 /// Pola terhadap tipe nilai `t`; pengikatnya didefinisikan di `env` (tidak `mut`).
