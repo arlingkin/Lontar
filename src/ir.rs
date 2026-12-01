@@ -1,7 +1,7 @@
-//! IR sederhana (M4 langkah 1): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
+//! IR sederhana (M4 langkah 1-3): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
 //! yang sudah lolos pemeriksa. Mencakup literal, nama, `-e`, `!e`, operator biner, blok dengan
-//! `let`, `if`/`else`, `while`, `for` pada rentang, penugasan, dan `return`; jenis ekspresi
-//! lain ditolak dengan kesalahan berposisi.
+//! `let`, `if`/`else`, `while`, `for` pada rentang, penugasan, `return`, panggilan fungsi, dan
+//! program berisi fungsi tingkat atas (`turunkan`); jenis lain ditolak dengan kesalahan berposisi.
 
 use crate::kesalahan::Kesalahan;
 use crate::parser::{Blok, Ekspr, Fungsi, JenisEkspr, Op, Pernyataan, Posisi, Program};
