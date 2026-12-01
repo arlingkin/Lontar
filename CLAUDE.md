@@ -91,7 +91,7 @@ Peta milestone: M0 kerangka repo (selesai); M1 lexer (selesai); M2 parser
 struct/enum/impl tingkat atas; selesai); M3 pemeriksa tipe (langkah 1: aturan
 tipe operator di src/tipe.rs dan langkah 2-3: posisi pada seluruh AST, selesai;
 langkah 4-7: src/pemeriksa.rs ekspresi, kontrol alur, fungsi, panggilan, return, periksa_program, struct/enum/impl dan tipe pengguna, selesai; fitur M2b diperiksa di M3b); M2b susulan selesai (lexer; parser string/char, `.`, literal struct, match, varian berdata); M3b (pemeriksa untuk fitur M2b: langkah 1-3 selesai, termasuk metode dan fungsi terkait; selesai);
-M4 IR (langkah 1 selesai: ekspresi dasar dan blok; sisanya fungsi, kontrol alur, tipe pengguna); M5 backend JS; M6 struct/enum/match; M7 backend Python lalu C; M8 CLI,
+M4 IR (langkah 1-2 selesai: ekspresi, blok, kontrol alur; sisanya fungsi dan tipe pengguna); M5 backend JS; M6 struct/enum/match; M7 backend Python lalu C; M8 CLI,
 stdlib mini, playground.
 ROADMAP.md di repo adalah sumber kebenaran. Perbarui di commit yang sama dengan
 kodenya. Tampilkan ROADMAP.md utuh di akhir sesi HANYA jika tidak bisa push.
