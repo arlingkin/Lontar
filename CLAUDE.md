@@ -21,7 +21,7 @@ Sumber -> Lexer -> Parser (AST) -> Type checker -> IR sederhana -> Backend.
 - Backend ditambah satu per satu, urutan: JavaScript, Python, C, Go, WASM(WAT).
 - Setiap tahap punya tes sendiri. Verifikasi utama adalah CI GitHub Actions
   (`.github/workflows/ci.yml`: fmt, build, test; Rust 1.75.0 dan stable) yang
-  jalan otomatis pada setiap push ke `main`. Item ROADMAP hanya dicentang `[x]`
+  jalan otomatis pada setiap push ke `main`. Item [ROADMAP](ROADMAP.md) hanya dicentang `[x]`
   setelah run CI untuk commit itu hijau.
 
 # ATURAN KERJA (WAJIB)
@@ -44,7 +44,7 @@ Sumber -> Lexer -> Parser (AST) -> Type checker -> IR sederhana -> Backend.
    mencentang `[x]` sebelum CI hijau.
 6. Maksimal satu pertanyaan per sesi, dan hanya jika benar-benar menghalangi.
 7. Jika batas pemakaian hampir habis, berhenti di titik yang rapi dan langsung
-   perbarui ROADMAP.md.
+   perbarui [ROADMAP.md](ROADMAP.md).
 
 # RITUAL SESI (WAJIB; tugas belum dianggap selesai bila langkah akhir dilewati)
 Tujuan: sesi berikutnya langsung paham dan bekerja, dan proyek selesai rapi.
