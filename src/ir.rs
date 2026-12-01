@@ -1,10 +1,10 @@
-//! IR sederhana (M4 langkah 1-3): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
+//! IR sederhana (M4 langkah 1-4): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
 //! yang sudah lolos pemeriksa. Mencakup literal, nama, `-e`, `!e`, operator biner, blok dengan
 //! `let`, `if`/`else`, `while`, `for` pada rentang, penugasan, `return`, panggilan fungsi, dan
-//! program berisi fungsi tingkat atas (`turunkan`); jenis lain ditolak dengan kesalahan berposisi.
+//! program berisi `struct` dan fungsi tingkat atas (`turunkan`), literal struct, dan akses medan; jenis lain ditolak dengan kesalahan berposisi.
 
 use crate::kesalahan::Kesalahan;
-use crate::parser::{Blok, Ekspr, Fungsi, JenisEkspr, Op, Pernyataan, Posisi, Program};
+use crate::parser::{Blok, Ekspr, Fungsi, JenisEkspr, NamaTipe, Op, Pernyataan, Posisi, Program};
 use crate::pemeriksa::Lingkungan;
 use crate::tipe::{tipe_biner, tipe_negasi, tipe_tidak, Tipe};
 
@@ -64,6 +64,23 @@ pub enum JenisIr {
         fungsi: String,
         arg: Vec<Ir>,
     },
+    /// `Nama { a: e, }`; `medan` menurut urutan penulisan (urutan evaluasi), tipe = `Tipe::Nama`.
+    LiteralStruct {
+        nama: String,
+        medan: Vec<(String, Ir)>,
+    },
+    /// `objek.nama`; tipe = tipe medan.
+    Medan {
+        objek: Box<Ir>,
+        nama: String,
+    },
+}
+
+/// Deklarasi `struct` dalam IR; `medan` menurut urutan deklarasi.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StrukturIr {
+    pub nama: String,
+    pub medan: Vec<(String, Tipe)>,
 }
 
 /// Fungsi tingkat atas dalam IR; `badan` berupa `Blok`.
@@ -75,9 +92,10 @@ pub struct FungsiIr {
     pub badan: Ir,
 }
 
-/// Program dalam IR (sementara hanya fungsi; `struct`/`enum`/`impl` menyusul di langkah 4).
+/// Program dalam IR (`struct` dan fungsi; `enum`/`impl` menyusul di langkah 5-6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProgramIr {
+    pub struktur: Vec<StrukturIr>,
     pub fungsi: Vec<FungsiIr>,
 }
 
@@ -238,38 +256,76 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
             };
             (jenis, balik)
         }
+        JenisEkspr::LiteralStruct { nama, isi } => {
+            if env.cari_struktur(nama).is_none() {
+                return Err(galat(e.pos, format!("tipe '{}' tidak dikenal", nama)));
+            }
+            let mut medan = Vec::new();
+            for (m, nilai) in isi {
+                medan.push((m.clone(), turunkan_ekspr(nilai, env)?));
+            }
+            let jenis = JenisIr::LiteralStruct {
+                nama: nama.clone(),
+                medan,
+            };
+            (jenis, Tipe::Nama(nama.clone()))
+        }
+        JenisEkspr::Akses { objek, nama } => {
+            let objek = turunkan_ekspr(objek, env)?;
+            let medan = match &objek.tipe {
+                Tipe::Nama(n) => env.cari_struktur(n),
+                _ => None,
+            };
+            let medan = medan.ok_or_else(|| {
+                let pesan = format!("akses '.' hanya untuk struct, bukan {}", objek.tipe);
+                galat(e.pos, pesan)
+            })?;
+            let tipe = medan
+                .into_iter()
+                .find(|(m, _)| m == nama)
+                .map(|(_, t)| t)
+                .ok_or_else(|| {
+                    let pesan = format!("struct '{}' tidak punya medan '{}'", objek.tipe, nama);
+                    galat(e.pos, pesan)
+                })?;
+            let jenis = JenisIr::Medan {
+                objek: Box::new(objek),
+                nama: nama.clone(),
+            };
+            (jenis, tipe)
+        }
         _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
     };
     Ok(Ir { jenis, tipe })
 }
 
-/// Tipe dasar dari nama tipe; tipe pengguna ditolak di posisi nama tipe sampai langkah 4.
-fn tipe_dasar(n: &crate::parser::NamaTipe) -> Result<Tipe, Kesalahan> {
-    Tipe::dari_nama(&n.nama).ok_or_else(|| {
-        let pesan = format!("tipe '{}' belum dapat diturunkan ke IR", n.nama);
-        galat(n.pos, pesan)
-    })
+/// Tipe dasar dulu, lalu `struct` terdaftar; selain itu kesalahan di posisi nama tipe.
+fn selesaikan(n: &NamaTipe, env: &Lingkungan) -> Result<Tipe, Kesalahan> {
+    if let Some(t) = Tipe::dari_nama(&n.nama) {
+        return Ok(t);
+    }
+    if env.punya_tipe(&n.nama) {
+        return Ok(Tipe::Nama(n.nama.clone()));
+    }
+    Err(galat(n.pos, format!("tipe '{}' tidak dikenal", n.nama)))
 }
 
-fn tanda_tangan(f: &Fungsi) -> Result<(Vec<Tipe>, Tipe), Kesalahan> {
+fn tanda_tangan(f: &Fungsi, env: &Lingkungan) -> Result<(Vec<Tipe>, Tipe), Kesalahan> {
     let mut param = Vec::new();
     for p in &f.param {
-        param.push(tipe_dasar(&p.tipe)?);
+        param.push(selesaikan(&p.tipe, env)?);
     }
     let balik = match &f.balik {
-        Some(n) => tipe_dasar(n)?,
+        Some(n) => selesaikan(n, env)?,
         None => Tipe::Unit,
     };
     Ok((param, balik))
 }
 
-/// Menurunkan program yang sudah lolos `periksa_program`. `struct`, `enum`, dan `impl`
-/// ditolak di posisi deklarasinya (langkah 4). Tanda tangan semua fungsi dikumpulkan dulu,
+/// Menurunkan program yang sudah lolos `periksa_program`. `enum` dan `impl` ditolak di posisi
+/// deklarasinya (langkah 5-6). Nama dan medan `struct` didaftarkan dulu. Tanda tangan semua fungsi dikumpulkan dulu,
 /// sehingga panggilan boleh mendahului definisi dan rekursi sah.
 pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
-    if let Some(s) = p.struktur.first() {
-        return Err(galat(s.pos, "struct belum dapat diturunkan ke IR"));
-    }
     if let Some(e) = p.enumerasi.first() {
         return Err(galat(e.pos, "enum belum dapat diturunkan ke IR"));
     }
@@ -277,9 +333,24 @@ pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
         return Err(galat(i.pos, "impl belum dapat diturunkan ke IR"));
     }
     let mut env = Lingkungan::baru();
+    for st in &p.struktur {
+        env.definisikan_tipe(&st.nama);
+    }
+    let mut struktur = Vec::new();
+    for st in &p.struktur {
+        let mut medan = Vec::new();
+        for m in &st.medan {
+            medan.push((m.nama.clone(), selesaikan(&m.tipe, &env)?));
+        }
+        env.definisikan_struktur(&st.nama, medan.clone());
+        struktur.push(StrukturIr {
+            nama: st.nama.clone(),
+            medan,
+        });
+    }
     let mut tanda = Vec::new();
     for f in &p.fungsi {
-        let t = tanda_tangan(f)?;
+        let t = tanda_tangan(f, &env)?;
         env.definisikan_fungsi(&f.nama, t.0.clone(), t.1.clone());
         tanda.push(t);
     }
@@ -300,7 +371,7 @@ pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
             badan: badan?,
         });
     }
-    Ok(ProgramIr { fungsi })
+    Ok(ProgramIr { struktur, fungsi })
 }
 
 /// Syarat `if`/`while`: harus bertipe `Bool`.
@@ -493,15 +564,7 @@ mod tests {
     #[test]
     fn jenis_belum_didukung_ditolak_berposisi() {
         let pesan = "ekspresi ini belum dapat diturunkan ke IR";
-        for src in [
-            "a.b",
-            "a.f(1)",
-            "E::A(1)",
-            "1..2",
-            "P { a: 1 }",
-            "E::A",
-            "match 1 { _ => 2, }",
-        ] {
+        for src in ["a.f(1)", "E::A(1)", "1..2", "E::A", "match 1 { _ => 2, }"] {
             assert_eq!(ir(src).unwrap_err().pesan, pesan, "{}", src);
         }
         assert_eq!(salah("a.f(1)"), (pesan.to_string(), 1, 1));
@@ -736,29 +799,89 @@ mod tests {
     }
 
     #[test]
-    fn struct_enum_impl_ditolak_berposisi() {
+    fn enum_dan_impl_ditolak_berposisi() {
         let galat_di = |src: &str| {
             let k = program(src).unwrap_err();
             (k.pesan, k.baris, k.kolom)
         };
         assert_eq!(
-            galat_di("fn f() { }\nstruct P { a: i32 }"),
-            ("struct belum dapat diturunkan ke IR".to_string(), 2, 1)
+            galat_di("fn f() { }\nenum E { A }"),
+            ("enum belum dapat diturunkan ke IR".to_string(), 2, 1)
         );
         assert_eq!(
-            galat_di("enum E { A }"),
-            ("enum belum dapat diturunkan ke IR".to_string(), 1, 1)
+            galat_di("struct P { a: i32 }\nimpl P { fn f(self) { } }"),
+            ("impl belum dapat diturunkan ke IR".to_string(), 2, 1)
         );
-        assert_eq!(
-            galat_di("struct P { a: i32 }\nimpl P { fn f(self) { } }").0,
-            "struct belum dapat diturunkan ke IR"
-        );
-        // `impl` tanpa tipe sah tidak lolos pemeriksa, jadi diuji langsung pada `turunkan`.
-        let p = crate::parser::parse_program(&tokenisasi("impl P { }").unwrap()).unwrap();
-        let k = turunkan(&p).unwrap_err();
-        assert_eq!(
-            (k.pesan.as_str(), k.baris, k.kolom),
-            ("impl belum dapat diturunkan ke IR", 1, 1)
-        );
+    }
+
+    #[test]
+    fn struct_didaftarkan_dengan_medan_bertipe() {
+        let h = program("struct Q { b: bool }\nstruct P { a: i32, q: Q, x: f64 }").unwrap();
+        assert_eq!(h.struktur.len(), 2);
+        assert_eq!(h.struktur[1].nama, "P");
+        let medan = vec![
+            ("a".to_string(), Tipe::Int),
+            ("q".to_string(), Tipe::Nama("Q".into())),
+            ("x".to_string(), Tipe::Float),
+        ];
+        assert_eq!(h.struktur[1].medan, medan);
+    }
+
+    #[test]
+    fn tipe_pengguna_pada_parameter_dan_balik() {
+        let h = program(
+            "fn buat() -> P { P { a: 1 } } fn ambil(p: P) -> i32 { p.a } struct P { a: i32 }",
+        )
+        .unwrap();
+        assert_eq!(h.fungsi[0].balik, Tipe::Nama("P".into()));
+        assert_eq!(h.fungsi[1].param[0].1, Tipe::Nama("P".into()));
+        assert_eq!(nilai_badan(&h.fungsi[0]).tipe, Tipe::Nama("P".into()));
+        assert_eq!(nilai_badan(&h.fungsi[1]).tipe, Tipe::Int);
+    }
+
+    #[test]
+    fn literal_struct_menurut_urutan_penulisan() {
+        let h =
+            program("struct P { a: i32, b: bool } fn f() -> P { P { b: true, a: 1 } }").unwrap();
+        match &nilai_badan(&h.fungsi[0]).jenis {
+            JenisIr::LiteralStruct { nama, medan } => {
+                assert_eq!(nama, "P");
+                assert_eq!(medan[0].0, "b");
+                assert_eq!(medan[0].1.tipe, Tipe::Bool);
+                assert_eq!(medan[1].0, "a");
+                assert_eq!(medan[1].1.tipe, Tipe::Int);
+            }
+            lain => panic!("bukan literal struct: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn akses_medan_bersarang() {
+        let h = program(
+            "struct Q { b: f64 } struct P { q: Q } \
+             fn f(p: P) -> f64 { let q = p.q; q.b + p.q.b }",
+        )
+        .unwrap();
+        assert_eq!(nilai_badan(&h.fungsi[0]).tipe, Tipe::Float);
+        let h =
+            program("struct Q { b: f64 } struct P { q: Q } fn f(p: P) -> f64 { p.q.b }").unwrap();
+        match &nilai_badan(&h.fungsi[0]).jenis {
+            JenisIr::Medan { objek, nama } => {
+                assert_eq!(nama, "b");
+                assert_eq!(objek.tipe, Tipe::Nama("Q".into()));
+            }
+            lain => panic!("bukan akses medan: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn tipe_ir_struct_sama_dengan_pemeriksa() {
+        let h = program(
+            "struct P { a: i32 } fn f(p: P) -> i32 { p.a + 1 } fn g() -> P { P { a: f(P { a: 2 }) } }",
+        )
+        .unwrap();
+        for f in &h.fungsi {
+            assert_eq!(f.badan.tipe, f.balik);
+        }
     }
 }
