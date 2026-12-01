@@ -1,6 +1,7 @@
 //! IR sederhana (M4 langkah 1): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
-//! yang sudah lolos pemeriksa. Baru mencakup literal, nama, `-e`, `!e`, operator biner, dan
-//! blok dengan `let`; jenis ekspresi lain ditolak dengan kesalahan berposisi.
+//! yang sudah lolos pemeriksa. Mencakup literal, nama, `-e`, `!e`, operator biner, blok dengan
+//! `let`, `if`/`else`, `while`, `for` pada rentang, penugasan, dan `return`; jenis ekspresi
+//! lain ditolak dengan kesalahan berposisi.
 
 use crate::kesalahan::Kesalahan;
 use crate::parser::{Blok, Ekspr, JenisEkspr, Op, Pernyataan, Posisi};
@@ -34,6 +35,30 @@ pub enum JenisIr {
         pernyataan: Vec<PernyataanIr>,
         nilai: Option<Box<Ir>>,
     },
+    /// `maka` berupa `Blok`; `lainnya` berupa `Blok` atau `Jika` (`else if`). Tipe = tipe
+    /// `maka`; tanpa `lainnya` bertipe `()`.
+    Jika {
+        syarat: Box<Ir>,
+        maka: Box<Ir>,
+        lainnya: Option<Box<Ir>>,
+    },
+    Selama {
+        syarat: Box<Ir>,
+        badan: Box<Ir>,
+    },
+    /// `for nama in awal..akhir` (`termasuk`: `..=`); `nama` bertipe `Int` di `badan`.
+    Untuk {
+        nama: String,
+        awal: Box<Ir>,
+        akhir: Box<Ir>,
+        termasuk: bool,
+        badan: Box<Ir>,
+    },
+    Tugas {
+        nama: String,
+        nilai: Box<Ir>,
+    },
+    Balik(Option<Box<Ir>>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,8 +112,112 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
             )
         }
         JenisEkspr::Blok(b) => turunkan_blok(b, env)?,
+        JenisEkspr::Jika {
+            syarat,
+            maka,
+            lainnya,
+        } => {
+            let syarat = turunkan_bool(syarat, env, "if")?;
+            let maka = blok_ir(maka, env)?;
+            let (lainnya, tipe) = match lainnya {
+                Some(l) => {
+                    let l = turunkan_ekspr(l, env)?;
+                    if l.tipe != maka.tipe {
+                        let pesan = format!(
+                            "cabang else bertipe {} tidak cocok dengan cabang if bertipe {}",
+                            l.tipe, maka.tipe
+                        );
+                        return Err(galat(e.pos, pesan));
+                    }
+                    (Some(Box::new(l)), maka.tipe.clone())
+                }
+                None => (None, Tipe::Unit),
+            };
+            let (syarat, maka) = (Box::new(syarat), Box::new(maka));
+            (
+                JenisIr::Jika {
+                    syarat,
+                    maka,
+                    lainnya,
+                },
+                tipe,
+            )
+        }
+        JenisEkspr::Selama { syarat, badan } => {
+            let syarat = Box::new(turunkan_bool(syarat, env, "while")?);
+            let badan = Box::new(blok_ir(badan, env)?);
+            (JenisIr::Selama { syarat, badan }, Tipe::Unit)
+        }
+        JenisEkspr::Untuk { nama, iter, badan } => {
+            let (awal, akhir, termasuk) = match &iter.jenis {
+                JenisEkspr::Rentang {
+                    awal,
+                    akhir,
+                    termasuk,
+                } => (awal, akhir, *termasuk),
+                _ => {
+                    let pesan = "for hanya dapat berulang pada rentang (a..b atau a..=b)";
+                    return Err(galat(iter.pos, pesan));
+                }
+            };
+            let awal = Box::new(turunkan_ekspr(awal, env)?);
+            let akhir = Box::new(turunkan_ekspr(akhir, env)?);
+            env.masuk();
+            env.definisikan(nama, Tipe::Int, false);
+            let badan = blok_ir(badan, env);
+            env.keluar();
+            let jenis = JenisIr::Untuk {
+                nama: nama.clone(),
+                awal,
+                akhir,
+                termasuk,
+                badan: Box::new(badan?),
+            };
+            (jenis, Tipe::Unit)
+        }
+        JenisEkspr::Tugas { sasaran, nilai } => {
+            let nama = match &sasaran.jenis {
+                JenisEkspr::Nama(n) => n,
+                _ => return Err(galat(sasaran.pos, "sasaran penugasan harus berupa nama")),
+            };
+            if env.cari(nama).is_none() {
+                let pesan = format!("nama '{}' belum didefinisikan", nama);
+                return Err(galat(sasaran.pos, pesan));
+            }
+            let nilai = Box::new(turunkan_ekspr(nilai, env)?);
+            (
+                JenisIr::Tugas {
+                    nama: nama.clone(),
+                    nilai,
+                },
+                Tipe::Unit,
+            )
+        }
+        JenisEkspr::Balik(nilai) => {
+            let nilai = match nilai {
+                Some(n) => Some(Box::new(turunkan_ekspr(n, env)?)),
+                None => None,
+            };
+            (JenisIr::Balik(nilai), Tipe::Unit)
+        }
         _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
     };
+    Ok(Ir { jenis, tipe })
+}
+
+/// Syarat `if`/`while`: harus bertipe `Bool`.
+fn turunkan_bool(e: &Ekspr, env: &mut Lingkungan, apa: &str) -> Result<Ir, Kesalahan> {
+    let ir = turunkan_ekspr(e, env)?;
+    if ir.tipe != Tipe::Bool {
+        let pesan = format!("syarat {} harus Bool, bukan {}", apa, ir.tipe);
+        return Err(galat(e.pos, pesan));
+    }
+    Ok(ir)
+}
+
+/// Blok sebagai `Ir` (jenis `Blok` beserta tipenya).
+fn blok_ir(b: &Blok, env: &mut Lingkungan) -> Result<Ir, Kesalahan> {
+    let (jenis, tipe) = turunkan_blok(b, env)?;
     Ok(Ir { jenis, tipe })
 }
 
@@ -265,23 +394,143 @@ mod tests {
 
     #[test]
     fn jenis_belum_didukung_ditolak_berposisi() {
-        for src in ["if true { 1 } else { 2 }", "a.b", "f(1)", "1..2", "x = 1"] {
-            let k = ir(src).unwrap_err();
-            assert_eq!(
-                k.pesan, "ekspresi ini belum dapat diturunkan ke IR",
-                "{}",
-                src
-            );
+        let pesan = "ekspresi ini belum dapat diturunkan ke IR";
+        for src in [
+            "a.b",
+            "f(1)",
+            "1..2",
+            "P { a: 1 }",
+            "E::A",
+            "match 1 { _ => 2, }",
+        ] {
+            assert_eq!(ir(src).unwrap_err().pesan, pesan, "{}", src);
         }
-        assert_eq!(
-            salah("if true { 1 } else { 2 }"),
-            (
-                "ekspresi ini belum dapat diturunkan ke IR".to_string(),
-                1,
-                1
-            )
-        );
+        assert_eq!(salah("f(1)"), (pesan.to_string(), 1, 1));
         assert_eq!(salah("1 + (2..3)").2, 5);
+    }
+
+    fn dalam_blok(src: &str) -> Result<Ir, Kesalahan> {
+        ir(&format!("{{ let mut x = 0; {} }}", src))
+    }
+
+    fn nilai_blok(hasil: Ir) -> Ir {
+        match hasil.jenis {
+            JenisIr::Blok { nilai, .. } => *nilai.expect("blok tanpa nilai"),
+            lain => panic!("bukan blok: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn jika_dengan_else_bertipe_cabang() {
+        let h = ir("if true { 1 } else { 2 }").unwrap();
+        assert_eq!(h.tipe, Tipe::Int);
+        match h.jenis {
+            JenisIr::Jika {
+                syarat,
+                maka,
+                lainnya,
+            } => {
+                assert_eq!(syarat.tipe, Tipe::Bool);
+                assert!(matches!(maka.jenis, JenisIr::Blok { .. }));
+                assert!(matches!(lainnya.unwrap().jenis, JenisIr::Blok { .. }));
+            }
+            lain => panic!("bukan jika: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn jika_tanpa_else_unit_dan_else_if_bersarang() {
+        assert_eq!(ir("if true { }").unwrap().tipe, Tipe::Unit);
+        let h = ir("if false { 1 } else if true { 2 } else { 3 }").unwrap();
+        assert_eq!(h.tipe, Tipe::Int);
+        match h.jenis {
+            JenisIr::Jika { lainnya, .. } => {
+                assert!(matches!(lainnya.unwrap().jenis, JenisIr::Jika { .. }))
+            }
+            lain => panic!("bukan jika: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn jika_syarat_bukan_bool_atau_cabang_beda_tipe_ditolak() {
+        let (pesan, b, k) = salah("if 1 { 2 } else { 3 }");
+        assert_eq!(pesan, "syarat if harus Bool, bukan Int");
+        assert_eq!((b, k), (1, 4));
+        let (pesan, b, k) = salah("if true { 1 } else { 2.5 }");
+        assert!(pesan.contains("cabang else bertipe Float"), "{}", pesan);
+        assert_eq!((b, k), (1, 1));
+    }
+
+    #[test]
+    fn selama_bertipe_unit_dan_syarat_diperiksa() {
+        let h = dalam_blok("while x < 3 { x = x + 1 }").unwrap();
+        assert_eq!(h.tipe, Tipe::Unit);
+        let (pesan, _, _) = salah("while 1 { }");
+        assert_eq!(pesan, "syarat while harus Bool, bukan Int");
+    }
+
+    #[test]
+    fn untuk_rentang_variabel_int_dan_tidak_bocor() {
+        let h = dalam_blok("for i in 0..=3 { x = x + i }; x").unwrap();
+        assert_eq!(h.tipe, Tipe::Int);
+        let untuk = match &h.jenis {
+            JenisIr::Blok { pernyataan, .. } => match &pernyataan[1] {
+                PernyataanIr::Ekspresi(e) => e.clone(),
+                lain => panic!("bukan ekspresi: {:?}", lain),
+            },
+            lain => panic!("bukan blok: {:?}", lain),
+        };
+        assert_eq!(untuk.tipe, Tipe::Unit);
+        assert!(matches!(
+            untuk.jenis,
+            JenisIr::Untuk { ref nama, termasuk: true, .. } if nama == "i"
+        ));
+        let (pesan, _, _) = salah("{ for i in 0..2 { }; i }");
+        assert_eq!(pesan, "nama 'i' belum didefinisikan");
+    }
+
+    #[test]
+    fn untuk_bukan_rentang_ditolak() {
+        let (pesan, b, k) = salah("for i in 5 { }");
+        assert!(
+            pesan.starts_with("for hanya dapat berulang pada rentang"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (1, 10));
+    }
+
+    #[test]
+    fn tugas_bertipe_unit_dan_nama_harus_ada() {
+        let h = dalam_blok("x = x + 1;").unwrap();
+        match h.jenis {
+            JenisIr::Blok { pernyataan, .. } => match &pernyataan[1] {
+                PernyataanIr::Ekspresi(e) => {
+                    assert_eq!(e.tipe, Tipe::Unit);
+                    assert!(matches!(&e.jenis, JenisIr::Tugas { nama, .. } if nama == "x"));
+                }
+                lain => panic!("bukan ekspresi: {:?}", lain),
+            },
+            lain => panic!("bukan blok: {:?}", lain),
+        }
+        let (pesan, b, k) = salah("y = 1");
+        assert_eq!(pesan, "nama 'y' belum didefinisikan");
+        assert_eq!((b, k), (1, 1));
+    }
+
+    #[test]
+    fn balik_dengan_dan_tanpa_nilai() {
+        let h = ir("return 5").unwrap();
+        assert_eq!(h.tipe, Tipe::Unit);
+        assert!(matches!(h.jenis, JenisIr::Balik(Some(ref n)) if n.tipe == Tipe::Int));
+        assert!(matches!(ir("return").unwrap().jenis, JenisIr::Balik(None)));
+    }
+
+    #[test]
+    fn kontrol_alur_bersarang_dalam_blok() {
+        let h = dalam_blok("for i in 0..4 { if i % 2 == 0 { x = x + i } else { x = x - 1 } }; x")
+            .unwrap();
+        assert_eq!(nilai_blok(h).tipe, Tipe::Int);
     }
 
     #[test]
@@ -293,6 +542,10 @@ mod tests {
             "{ let a = 2; let b = 3; a * b }",
             "\"x\" == \"y\"",
             "{ }",
+            "{ let mut x = 0; while x < 3 { x = x + 1 }; x }",
+            "{ let mut s = 0; for i in 1..=3 { s = s + i }; s }",
+            "if 1 < 2 { 1.5 } else { 2.5 }",
+            "if true { }",
         ];
         for src in sumber {
             let e = parse_ekspr(&tokenisasi(src).unwrap()).unwrap();

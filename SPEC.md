@@ -103,7 +103,8 @@ Sumber -> lexer -> parser dan AST -> pemeriksa tipe -> IR sederhana -> backend.
 - literal `Int`/`Float`/`Bool`/`Str`/`Char`; `Nama` (tipe dari `Lingkungan`; tak ada: `nama 'x' belum didefinisikan`).
 - `Negasi`, `Tidak`, `Biner { op, kiri, kanan }` (tipe tak cocok: pesan aturan tipe, di posisi ekspresi).
 - `Blok { pernyataan, nilai }`: `PernyataanIr::Let { nama, ubah, nilai }` atau `Ekspresi`; tipe blok = tipe `nilai`, atau `()`; `let` hanya berlaku di blok itu.
-Jenis lain (`if`, `while`, `for`, panggilan, akses, struct, `match`, penugasan, `return`) ditolak: `ekspresi ini belum dapat diturunkan ke IR` di posisi ekspresi. Keputusan: IR membawa tipe tiap ekspresi (backend tidak menghitung ulang). Fungsi, `struct`, `enum`, `match`, metode menyusul di M4 langkah 2-3.
+- Kontrol alur (langkah 2): `Jika { syarat, maka, lainnya }` (`maka` = `Blok`, `lainnya` = `Blok` atau `Jika` untuk `else if`; tipe = tipe `maka`, tanpa `else` = `()`; syarat bukan `Bool`: `syarat if harus Bool, bukan X`; cabang beda tipe ditolak), `Selama { syarat, badan }`, `Untuk { nama, awal, akhir, termasuk, badan }` (hanya pada rentang; `nama` bertipe `Int` hanya di `badan`), `Tugas { nama, nilai }` (nama harus ada), dan `Balik(Option<..>)`; semuanya selain `Jika` bertipe `()`.
+Jenis lain (panggilan, akses, literal struct, jalur `E::A`, `match`, rentang di luar `for`) ditolak: `ekspresi ini belum dapat diturunkan ke IR` di posisi ekspresi. Keputusan: IR membawa tipe tiap ekspresi (backend tidak menghitung ulang). Fungsi dan panggilan menyusul di M4 langkah 3; `struct`, `enum`, `match`, metode di langkah 4.
 
 ## Tahapan backend
 Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan kandidat pertama; backend lain ditambahkan berdasarkan kebutuhan dan tes.
