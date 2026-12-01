@@ -1,8 +1,9 @@
-//! IR sederhana (M4 langkah 1-5): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
+//! IR sederhana (M4 langkah 1-6): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
 //! yang sudah lolos pemeriksa. Mencakup literal, nama, `-e`, `!e`, operator biner, blok dengan
 //! `let`, `if`/`else`, `while`, `for` pada rentang, penugasan, `return`, panggilan fungsi, dan
 //! program berisi `struct`, `enum`, dan fungsi tingkat atas (`turunkan`), literal struct, akses
-//! medan, konstruksi varian `E::A`/`E::A(x)`, dan `match`; jenis lain ditolak berposisi.
+//! medan, konstruksi varian `E::A`/`E::A(x)`, `match`, serta `impl` (metode dan fungsi terkait
+//! beserta panggilannya); jenis lain ditolak berposisi.
 
 use crate::kesalahan::Kesalahan;
 use crate::parser::{
@@ -84,6 +85,13 @@ pub enum JenisIr {
         varian: String,
         arg: Vec<Ir>,
     },
+    /// Panggilan metode atau fungsi terkait; tipe = tipe balik. `a.f(x)` menjadi `arg = [a, x]`
+    /// (penerima = argumen pertama) dan `T::f(y)` menjadi `arg = [y]`.
+    PanggilMetode {
+        tipe: String,
+        metode: String,
+        arg: Vec<Ir>,
+    },
     /// `match nilai { pola => badan, }`; `lengan` menurut urutan penulisan. Tipe = tipe badan
     /// lengan (semua sama), atau `()` bila tanpa lengan. Pengikat pola berlaku di badan lengan.
     Cocok {
@@ -132,12 +140,22 @@ pub struct FungsiIr {
     pub badan: Ir,
 }
 
-/// Program dalam IR (`struct`, `enum`, dan fungsi; `impl` menyusul di langkah 6).
+/// Metode (`penerima` = parameter pertama `fungsi` adalah `self` bertipe `tipe`) atau fungsi
+/// terkait dari `impl tipe`. `fungsi.nama` = nama metode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MetodeIr {
+    pub tipe: String,
+    pub penerima: bool,
+    pub fungsi: FungsiIr,
+}
+
+/// Program dalam IR (`struct`, `enum`, fungsi, dan metode dari `impl` menurut urutan penulisan).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProgramIr {
     pub struktur: Vec<StrukturIr>,
     pub enumerasi: Vec<EnumIr>,
     pub fungsi: Vec<FungsiIr>,
+    pub metode: Vec<MetodeIr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -294,6 +312,45 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
                     let tipe = Tipe::Nama(tipe.clone());
                     return Ok(Ir { jenis, tipe });
                 }
+                if let Some((false, _, balik)) = env.cari_metode(tipe, nama) {
+                    let mut hasil = Vec::new();
+                    for a in arg {
+                        hasil.push(turunkan_ekspr(a, env)?);
+                    }
+                    let jenis = JenisIr::PanggilMetode {
+                        tipe: tipe.clone(),
+                        metode: nama.clone(),
+                        arg: hasil,
+                    };
+                    return Ok(Ir { jenis, tipe: balik });
+                }
+            }
+            if let JenisEkspr::Akses { objek, nama } = &fungsi.jenis {
+                let objek = turunkan_ekspr(objek, env)?;
+                let tipe = match &objek.tipe {
+                    Tipe::Nama(n) => n.clone(),
+                    t => {
+                        let pesan = format!("tipe {} tidak punya metode '{}'", t, nama);
+                        return Err(galat(fungsi.pos, pesan));
+                    }
+                };
+                let balik = match env.cari_metode(&tipe, nama) {
+                    Some((true, _, balik)) => balik,
+                    _ => {
+                        let pesan = format!("tipe '{}' tidak punya metode '{}'", tipe, nama);
+                        return Err(galat(fungsi.pos, pesan));
+                    }
+                };
+                let mut hasil = vec![objek];
+                for a in arg {
+                    hasil.push(turunkan_ekspr(a, env)?);
+                }
+                let jenis = JenisIr::PanggilMetode {
+                    tipe,
+                    metode: nama.clone(),
+                    arg: hasil,
+                };
+                return Ok(Ir { jenis, tipe: balik });
             }
             let nama = match &fungsi.jenis {
                 JenisEkspr::Nama(n) => n,
@@ -473,14 +530,38 @@ fn tanda_tangan(f: &Fungsi, env: &Lingkungan) -> Result<(Vec<Tipe>, Tipe), Kesal
     Ok((param, balik))
 }
 
-/// Menurunkan program yang sudah lolos `periksa_program`. `impl` ditolak di posisi deklarasinya
-/// (langkah 6). Nama `struct`/`enum` didaftarkan dulu, lalu medan `struct` dan varian `enum`.
-/// Tanda tangan semua fungsi dikumpulkan dulu, sehingga panggilan boleh mendahului definisi dan
-/// rekursi sah.
-pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
-    if let Some(i) = p.impls.first() {
-        return Err(galat(i.pos, "impl belum dapat diturunkan ke IR"));
+/// Fungsi atau metode: `penerima` (tipe `self`) didefinisikan dulu dan menjadi parameter pertama.
+fn turunkan_fungsi(
+    f: &Fungsi,
+    tanda: (Vec<Tipe>, Tipe),
+    penerima: Option<Tipe>,
+    env: &mut Lingkungan,
+) -> Result<FungsiIr, Kesalahan> {
+    let (tipe_param, balik) = tanda;
+    env.masuk();
+    let mut param = Vec::new();
+    if let Some(t) = penerima {
+        env.definisikan("self", t.clone(), false);
+        param.push(("self".to_string(), t));
     }
+    for (q, t) in f.param.iter().zip(tipe_param) {
+        env.definisikan(&q.nama, t.clone(), false);
+        param.push((q.nama.clone(), t));
+    }
+    let badan = blok_ir(&f.badan, env);
+    env.keluar();
+    Ok(FungsiIr {
+        nama: f.nama.clone(),
+        param,
+        balik,
+        badan: badan?,
+    })
+}
+
+/// Menurunkan program yang sudah lolos `periksa_program`. Nama `struct`/`enum` didaftarkan dulu,
+/// lalu medan `struct` dan varian `enum`. Tanda tangan semua fungsi dan metode dikumpulkan dulu,
+/// sehingga panggilan boleh mendahului definisi dan rekursi sah.
+pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
     let mut env = Lingkungan::baru();
     for st in &p.struktur {
         env.definisikan_tipe(&st.nama);
@@ -522,27 +603,41 @@ pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
         env.definisikan_fungsi(&f.nama, t.0.clone(), t.1.clone());
         tanda.push(t);
     }
-    let mut fungsi = Vec::new();
-    for (f, (tipe_param, balik)) in p.fungsi.iter().zip(tanda) {
-        env.masuk();
-        let mut param = Vec::new();
-        for (q, t) in f.param.iter().zip(tipe_param) {
-            env.definisikan(&q.nama, t.clone(), false);
-            param.push((q.nama.clone(), t));
+    let mut tanda_impl = Vec::new();
+    for im in &p.impls {
+        let untuk = &im.untuk.nama;
+        if !env.punya_tipe(untuk) {
+            let pesan = format!("tipe '{}' tidak dikenal", untuk);
+            return Err(galat(im.untuk.pos, pesan));
         }
-        let badan = blok_ir(&f.badan, &mut env);
-        env.keluar();
-        fungsi.push(FungsiIr {
-            nama: f.nama.clone(),
-            param,
-            balik,
-            badan: badan?,
-        });
+        let mut ttd = Vec::new();
+        for f in &im.fungsi {
+            let t = tanda_tangan(f, &env)?;
+            env.definisikan_metode(untuk, &f.nama, f.penerima, t.0.clone(), t.1.clone());
+            ttd.push(t);
+        }
+        tanda_impl.push(ttd);
+    }
+    let mut fungsi = Vec::new();
+    for (f, t) in p.fungsi.iter().zip(tanda) {
+        fungsi.push(turunkan_fungsi(f, t, None, &mut env)?);
+    }
+    let mut metode = Vec::new();
+    for (im, ttd) in p.impls.iter().zip(tanda_impl) {
+        for (f, t) in im.fungsi.iter().zip(ttd) {
+            let penerima = f.penerima.then(|| Tipe::Nama(im.untuk.nama.clone()));
+            metode.push(MetodeIr {
+                tipe: im.untuk.nama.clone(),
+                penerima: f.penerima,
+                fungsi: turunkan_fungsi(f, t, penerima, &mut env)?,
+            });
+        }
     }
     Ok(ProgramIr {
         struktur,
         enumerasi,
         fungsi,
+        metode,
     })
 }
 
@@ -736,10 +831,10 @@ mod tests {
     #[test]
     fn jenis_belum_didukung_ditolak_berposisi() {
         let pesan = "ekspresi ini belum dapat diturunkan ke IR";
-        for src in ["a.f(1)", "E::f(1)", "1..2"] {
+        for src in ["f(1)(2)", "E::f(1)", "1..2"] {
             assert_eq!(ir(src).unwrap_err().pesan, pesan, "{}", src);
         }
-        assert_eq!(salah("a.f(1)"), (pesan.to_string(), 1, 1));
+        assert_eq!(salah("f(1)(2)"), (pesan.to_string(), 1, 1));
         assert_eq!(salah("1 + (2..3)").2, 5);
     }
 
@@ -971,13 +1066,6 @@ mod tests {
     }
 
     #[test]
-    fn impl_ditolak_berposisi() {
-        let k = program("struct P { a: i32 }\nimpl P { fn f(self) { } }").unwrap_err();
-        assert_eq!(k.pesan, "impl belum dapat diturunkan ke IR");
-        assert_eq!((k.baris, k.kolom), (2, 1));
-    }
-
-    #[test]
     fn struct_didaftarkan_dengan_medan_bertipe() {
         let h = program("struct Q { b: bool }\nstruct P { a: i32, q: Q, x: f64 }").unwrap();
         assert_eq!(h.struktur.len(), 2);
@@ -1174,6 +1262,126 @@ mod tests {
         let h = program(src).unwrap();
         for f in &h.fungsi {
             assert_eq!(f.badan.tipe, f.balik);
+        }
+    }
+
+    fn panggilan(i: &Ir) -> (&str, &str, &Vec<Ir>) {
+        match &i.jenis {
+            JenisIr::PanggilMetode { tipe, metode, arg } => (tipe, metode, arg),
+            lain => panic!("bukan panggilan metode: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn metode_berpenerima_dan_panggilannya() {
+        let h = program(
+            "struct P { a: i32 } impl P { fn ambil(self) -> i32 { self.a } } \
+             fn f(p: P) -> i32 { p.ambil() }",
+        )
+        .unwrap();
+        assert_eq!(h.metode.len(), 1);
+        let m = &h.metode[0];
+        assert_eq!((m.tipe.as_str(), m.penerima), ("P", true));
+        assert_eq!(m.fungsi.nama, "ambil");
+        assert_eq!(
+            m.fungsi.param,
+            vec![("self".to_string(), Tipe::Nama("P".into()))]
+        );
+        assert_eq!(m.fungsi.balik, Tipe::Int);
+        assert_eq!(m.fungsi.badan.tipe, Tipe::Int);
+        let c = nilai_badan(&h.fungsi[0]);
+        assert_eq!(c.tipe, Tipe::Int);
+        let (tipe, metode, arg) = panggilan(c);
+        assert_eq!((tipe, metode, arg.len()), ("P", "ambil", 1));
+        assert_eq!(arg[0].tipe, Tipe::Nama("P".into()));
+    }
+
+    #[test]
+    fn metode_dengan_argumen_penerima_jadi_argumen_pertama() {
+        let h = program(
+            "struct P { a: i32 } impl P { fn tambah(self, n: i32) -> i32 { self.a + n } } \
+             fn f(p: P) -> i32 { p.tambah(2) }",
+        )
+        .unwrap();
+        let param = &h.metode[0].fungsi.param;
+        assert_eq!(param[0].0, "self");
+        assert_eq!(param[1], ("n".to_string(), Tipe::Int));
+        let (_, _, arg) = panggilan(nilai_badan(&h.fungsi[0]));
+        assert_eq!(arg.len(), 2);
+        assert_eq!(arg[0].jenis, JenisIr::Nama("p".into()));
+        assert_eq!(arg[1], lit(JenisIr::Int(2), Tipe::Int));
+    }
+
+    #[test]
+    fn fungsi_terkait_tanpa_penerima() {
+        let h = program(
+            "struct P { a: i32 } impl P { fn baru(a: i32) -> P { P { a: a } } } \
+             fn f() -> P { P::baru(3) }",
+        )
+        .unwrap();
+        let m = &h.metode[0];
+        assert!(!m.penerima);
+        assert_eq!(m.fungsi.param, vec![("a".to_string(), Tipe::Int)]);
+        let c = nilai_badan(&h.fungsi[0]);
+        assert_eq!(c.tipe, Tipe::Nama("P".into()));
+        let (tipe, metode, arg) = panggilan(c);
+        assert_eq!((tipe, metode, arg.len()), ("P", "baru", 1));
+        assert_eq!(arg[0], lit(JenisIr::Int(3), Tipe::Int));
+    }
+
+    #[test]
+    fn metode_pada_enum_dengan_match_self() {
+        let h = program(
+            "enum E { A, B(i32) } \
+             impl E { fn nilai(self) -> i32 { match self { E::A => 0, E::B(n) => n, } } } \
+             fn f() -> i32 { E::B(4).nilai() }",
+        )
+        .unwrap();
+        assert_eq!(h.metode[0].fungsi.badan.tipe, Tipe::Int);
+        let (tipe, metode, arg) = panggilan(nilai_badan(&h.fungsi[0]));
+        assert_eq!((tipe, metode), ("E", "nilai"));
+        assert!(matches!(&arg[0].jenis, JenisIr::Varian { varian, .. } if varian == "B"));
+    }
+
+    #[test]
+    fn metode_saling_memanggil_dan_panggilan_sebelum_definisi() {
+        let h = program(
+            "fn f(p: P) -> i32 { p.satu() } struct P { a: i32 } struct Q { b: bool } \
+             impl P { fn satu(self) -> i32 { self.dua() } fn dua(self) -> i32 { self.a } } \
+             impl Q { fn ya(self) -> bool { self.b } }",
+        )
+        .unwrap();
+        let nama: Vec<_> = h
+            .metode
+            .iter()
+            .map(|m| (&m.tipe[..], &m.fungsi.nama[..]))
+            .collect();
+        assert_eq!(nama, vec![("P", "satu"), ("P", "dua"), ("Q", "ya")]);
+        assert_eq!(h.metode[0].fungsi.badan.tipe, Tipe::Int);
+        assert_eq!(nilai_badan(&h.fungsi[0]).tipe, Tipe::Int);
+    }
+
+    #[test]
+    fn metode_pada_non_struct_ditolak_berposisi() {
+        let mut env = Lingkungan::baru();
+        env.definisikan("a", Tipe::Int, false);
+        let e = parse_ekspr(&tokenisasi("a.f(1)").unwrap()).unwrap();
+        let k = turunkan_ekspr(&e, &mut env).unwrap_err();
+        assert!(k.pesan.contains("tidak punya metode 'f'"), "{}", k.pesan);
+        assert_eq!((k.baris, k.kolom), (1, 1));
+    }
+
+    #[test]
+    fn tipe_ir_metode_sama_dengan_pemeriksa() {
+        let h = program(
+            "struct P { a: i32 } \
+             impl P { fn baru(a: i32) -> P { P { a: a } } fn dua(self) -> i32 { self.a * 2 } } \
+             fn f() -> i32 { P::baru(1).dua() }",
+        )
+        .unwrap();
+        assert_eq!(h.fungsi[0].badan.tipe, h.fungsi[0].balik);
+        for m in &h.metode {
+            assert_eq!(m.fungsi.badan.tipe, m.fungsi.balik);
         }
     }
 }
