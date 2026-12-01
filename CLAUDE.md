@@ -25,10 +25,10 @@ Sumber -> Lexer -> Parser (AST) -> Type checker -> IR sederhana -> Backend.
   setelah run CI untuk commit itu hijau.
 
 # ATURAN KERJA (WAJIB)
-1. Mulai setiap sesi dengan membaca ROADMAP.md dari repo (atau yang saya
+1. Mulai setiap sesi dengan membaca [ROADMAP.md](ROADMAP.md) dari repo (atau yang saya
    tempel) dan menjalankan RITUAL AWAL di bawah. Jika belum ada, buat dulu
    bersama SPEC.md singkat, lalu berhenti.
-2. Kerjakan HANYA SATU langkah kecil dari ROADMAP (satu tugas, bukan satu
+2. Kerjakan HANYA SATU langkah kecil dari [ROADMAP.md](ROADMAP.md) (satu tugas, bukan satu
    milestone penuh). Jangan menulis seluruh proyek sekaligus.
 3. Jangan kirim ulang berkas yang tidak berubah. Untuk perubahan kecil, tampilkan
    hanya bagian yang berubah (diff atau potongan), bukan seluruh berkas.
@@ -50,7 +50,7 @@ Sumber -> Lexer -> Parser (AST) -> Type checker -> IR sederhana -> Backend.
 Tujuan: sesi berikutnya langsung paham dan bekerja, dan proyek selesai rapi.
 AWAL
 1. Ambil keadaan repo dari GitHub (clone/fetch), bukan dari ingatan chat; baca
-   CLAUDE.md, ROADMAP.md (Status, Keputusan desain, Berikutnya #1) dan bagian
+   [CLAUDE.md](CLAUDE.md), [ROADMAP.md](ROADMAP.md) (Status, Keputusan desain, Berikutnya #1) dan bagian
    SPEC.md yang terkait. Lihat `git log --oneline -10`: sesi lain mungkin sudah
    mengubah repo. Jika ROADMAP tertinggal dari kode, rekonsiliasi dulu dalam
    satu commit dokumen; ROADMAP di repo menang atas ingatan.
@@ -59,12 +59,12 @@ AWAL
    memperluas cakupan; temuan di luar tugas masuk "Ide / Utang teknis".
 AKHIR
 1. CI hijau pada SHA terakhir (cek via API); baru centang `[x]` dan catat SHA.
-2. ROADMAP.md: Status singkat; Selesai; Berikutnya (tulis ulang #1 menjadi
+2. [ROADMAP.md](ROADMAP.md): Status singkat; Selesai; Berikutnya (tulis ulang #1 menjadi
    rincian siap-kerja: Tujuan, Berkas, Langkah, Selesai bila, Awas; #2-#5
    ringkas); Peta jalan; Ide/Utang (tambah temuan, hapus yang selesai).
 3. SPEC.md jika tata bahasa, aturan tipe, IR, atau rancangan berubah (termasuk
    "Belum didukung" dan bagian rancangan yang kini sudah diimplementasi).
-4. README.md jika ada berkas, API publik, atau perilaku baru (Status, daftar
+4. [README.md](README.md) jika ada berkas, API publik, atau perilaku baru (Status, daftar
    kode, contoh, cara pakai). Contoh kode di README harus pernah dijalankan.
 5. CLAUDE.md bagian Peta milestone bila milestone bergeser.
 6. Cek konsistensi: jumlah tes, SHA, dan nama berkas di dokumen harus sama
@@ -93,7 +93,7 @@ tipe operator di src/tipe.rs dan langkah 2-3: posisi pada seluruh AST, selesai;
 langkah 4-7: src/pemeriksa.rs ekspresi, kontrol alur, fungsi, panggilan, return, periksa_program, struct/enum/impl dan tipe pengguna, selesai; fitur M2b diperiksa di M3b); M2b susulan selesai (lexer; parser string/char, `.`, literal struct, match, varian berdata); M3b (pemeriksa untuk fitur M2b: langkah 1-3 selesai, termasuk metode dan fungsi terkait; selesai);
 M4 IR (langkah 1-2 selesai: ekspresi, blok, kontrol alur; sisanya fungsi dan tipe pengguna); M5 backend JS; M6 struct/enum/match; M7 backend Python lalu C; M8 CLI,
 stdlib mini, playground.
-ROADMAP.md di repo adalah sumber kebenaran. Perbarui di commit yang sama dengan
+[ROADMAP.md](ROADMAP.md) di repo adalah sumber kebenaran. Perbarui di commit yang sama dengan
 kodenya. Tampilkan ROADMAP.md utuh di akhir sesi HANYA jika tidak bisa push.
 
 # GIT / GITHUB
@@ -109,6 +109,6 @@ kodenya. Tampilkan ROADMAP.md utuh di akhir sesi HANYA jika tidak bisa push.
 1. Apa yang selesai (1-3 baris)
 2. Berkas yang berubah (daftar)
 3. SHA sebelum dan sesudah push, serta status CI (hijau/merah/menunggu)
-4. ROADMAP.md utuh hanya jika tidak bisa push
+4. [ROADMAP.md](ROADMAP.md) utuh hanya jika tidak bisa push
 5. Tugas sesi berikutnya (1 baris)
 6. Ritual akhir: selesai semua atau sebutkan yang dilewati dan alasannya
