@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
 M0-M3b selesai (lexer, parser, pemeriksa tipe lengkap untuk fitur saat ini). M4 (IR) langkah 1-4 selesai: `src/ir.rs` menurunkan ekspresi, kontrol alur, fungsi tingkat atas, panggilan `f(a, b)`, `struct` (deklarasi, tipe pengguna, literal struct, akses medan); `turunkan(&Program) -> ProgramIr` menolak `enum`/`impl` berposisi. 269 tes lulus (268 unit + 1 integrasi), CI hijau pada 064032e.
-**Tugas sesi berikutnya: M4 langkah 5 (enum, jalur, dan `match` di IR; rincian di Berikutnya #1).**
+**Tugas sesi berikutnya: selesaikan M4 langkah 5.** Kode langkah 5 (enum, jalur, `match` di IR; SPEC/README sudah diperbarui) sudah di-push (a19abe6, f8ebd01): build dan tes hijau di Rust stable, tetapi job Rust 1.75.0 merah di langkah `cargo fmt --all -- --check` (diff format `src/ir.rs` belum terbaca; cargo tidak ada di sandbox sesi itu). Jalankan `cargo fmt` lalu `cargo test`, push, dan setelah CI hijau centang `[x]` langkah 5, rekonsiliasi CLAUDE.md (Peta milestone M4) dan ROADMAP; lalu lanjut langkah 6.
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
