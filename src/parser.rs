@@ -211,6 +211,8 @@ sama_tanpa_pos!(Param { nama, tipe });
 #[derive(Debug, Clone)]
 pub struct Fungsi {
     pub nama: String,
+    /// `true` jika parameter pertama adalah `self` (hanya di `impl`; tidak ada di `param`).
+    pub penerima: bool,
     pub param: Vec<Param>,
     pub balik: Option<NamaTipe>,
     pub badan: Blok,
@@ -218,6 +220,7 @@ pub struct Fungsi {
 }
 sama_tanpa_pos!(Fungsi {
     nama,
+    penerima,
     param,
     balik,
     badan
@@ -336,7 +339,7 @@ pub fn parse_program(token: &[Token]) -> Result<Program, Kesalahan> {
         let t = p.lihat();
         match t.jenis {
             Jenis::Eof => break,
-            Jenis::Fn => prog.fungsi.push(p.fungsi()?),
+            Jenis::Fn => prog.fungsi.push(p.fungsi(false)?),
             Jenis::Struct => prog.struktur.push(p.struktur()?),
             Jenis::Enum => prog.enumerasi.push(p.enumerasi()?),
             Jenis::Impl => prog.impls.push(p.impl_blok()?),
@@ -448,15 +451,31 @@ impl<'a> Parser<'a> {
         Ok(NamaTipe { nama, pos })
     }
 
-    fn fungsi(&mut self) -> Result<Fungsi, Kesalahan> {
+    fn fungsi(&mut self, dalam_impl: bool) -> Result<Fungsi, Kesalahan> {
         let pos = posisi(self.lihat());
         self.harap(Jenis::Fn, "'fn'")?;
         let nama = self.ident("nama fungsi")?;
         self.harap(Jenis::LParen, "'('")?;
         let mut param = Vec::new();
+        let mut penerima = false;
         while self.lihat().jenis != Jenis::RParen {
             let pos_param = posisi(self.lihat());
             let n = self.ident("nama parameter")?;
+            if n == "self" {
+                if !dalam_impl || !param.is_empty() || penerima {
+                    return Err(Kesalahan::baru(
+                        "'self' hanya boleh menjadi parameter pertama metode di dalam impl",
+                        pos_param.baris,
+                        pos_param.kolom,
+                    ));
+                }
+                penerima = true;
+                if self.lihat().jenis == Jenis::Comma {
+                    self.maju();
+                    continue;
+                }
+                break;
+            }
             self.harap(Jenis::Colon, "':'")?;
             let tipe = self.nama_tipe("nama tipe")?;
             param.push(Param {
@@ -480,6 +499,7 @@ impl<'a> Parser<'a> {
         let badan = self.blok()?;
         Ok(Fungsi {
             nama,
+            penerima,
             param,
             balik,
             badan,
@@ -562,7 +582,7 @@ impl<'a> Parser<'a> {
             if self.lihat().jenis != Jenis::Fn {
                 return Err(harapan("'fn' atau '}'", self.lihat()));
             }
-            fungsi.push(self.fungsi()?);
+            fungsi.push(self.fungsi(true)?);
         }
         self.maju(); // `}`
         Ok(Impl { untuk, fungsi, pos })
@@ -1359,6 +1379,7 @@ mod tests {
             p.fungsi,
             vec![Fungsi {
                 nama: s("tambah"),
+                penerima: false,
                 param: vec![
                     Param {
                         nama: s("a"),
@@ -1891,6 +1912,41 @@ mod tests {
         assert_eq!(e.pesan, "diharapkan '}', ditemukan akhir berkas");
         let e = prog("enum E { 1 }").unwrap_err();
         assert_eq!(e.pesan, "diharapkan nama varian, ditemukan angka '1'");
+    }
+
+    #[test]
+    fn metode_dengan_penerima_self() {
+        let p = prog("impl P { fn a(self) -> i32 { 1 } fn b(self, n: i32) {} fn c(self,) {} }")
+            .unwrap();
+        let f = &p.impls[0].fungsi;
+        assert!(f[0].penerima && f[0].param.is_empty());
+        assert!(f[1].penerima && f[1].param.len() == 1 && f[1].param[0].nama == "n");
+        assert!(f[2].penerima && f[2].param.is_empty());
+    }
+
+    #[test]
+    fn fungsi_terkait_tanpa_self_tidak_punya_penerima() {
+        let p = prog("impl P { fn baru(x: i32) -> P { P { x: x } } }").unwrap();
+        assert!(!p.impls[0].fungsi[0].penerima);
+    }
+
+    #[test]
+    fn self_di_luar_impl_atau_bukan_pertama_ditolak() {
+        let pesan = "'self' hanya boleh menjadi parameter pertama metode di dalam impl";
+        let e = prog("fn f(self) {}").unwrap_err();
+        assert_eq!((e.pesan.as_str(), e.baris, e.kolom), (pesan, 1, 6));
+        let e = prog("impl P { fn f(a: i32, self) {} }").unwrap_err();
+        assert_eq!((e.pesan.as_str(), e.baris, e.kolom), (pesan, 1, 23));
+        let e = prog("impl P { fn f(self, self) {} }").unwrap_err();
+        assert_eq!((e.pesan.as_str(), e.baris, e.kolom), (pesan, 1, 21));
+    }
+
+    #[test]
+    fn self_dengan_tipe_ditolak_dan_self_di_badan_diurai() {
+        let e = prog("impl P { fn f(self: P) {} }").unwrap_err();
+        assert_eq!(e.pesan, "diharapkan ')', ditemukan ':'");
+        let p = prog("impl P { fn f(self) -> i32 { self.x } }").unwrap();
+        assert!(p.impls[0].fungsi[0].badan.nilai.is_some());
     }
 
     #[test]

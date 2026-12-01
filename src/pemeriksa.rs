@@ -11,10 +11,14 @@ use crate::parser::{
 use crate::tipe::{tipe_biner, tipe_negasi, tipe_tidak, Tipe};
 use std::collections::{HashMap, HashSet};
 
+/// Tanda tangan metode: `(punya penerima self, tipe parameter tanpa self, tipe balik)`.
+type Metode = (bool, Vec<Tipe>, Tipe);
+
 /// Tumpukan lingkup nama: tiap entri `(tipe, ubah)`. Lingkup terdalam dicari dulu.
 pub struct Lingkungan {
     lingkup: Vec<HashMap<String, (Tipe, bool)>>,
     fungsi: HashMap<String, (Vec<Tipe>, Tipe)>,
+    metode: HashMap<(String, String), Metode>,
     tipe_pengguna: HashSet<String>,
     struktur: HashMap<String, Vec<(String, Tipe)>>,
     enumerasi: HashMap<String, Vec<(String, Vec<Tipe>)>>,
@@ -33,6 +37,7 @@ impl Lingkungan {
         Lingkungan {
             lingkup: vec![HashMap::new()],
             fungsi: HashMap::new(),
+            metode: HashMap::new(),
             tipe_pengguna: HashSet::new(),
             struktur: HashMap::new(),
             enumerasi: HashMap::new(),
@@ -69,6 +74,27 @@ impl Lingkungan {
 
     pub fn cari_fungsi(&self, nama: &str) -> Option<(Vec<Tipe>, Tipe)> {
         self.fungsi.get(nama).cloned()
+    }
+
+    /// Mendefinisikan metode atau fungsi terkait `tipe::nama` (`penerima` = punya `self`).
+    pub fn definisikan_metode(
+        &mut self,
+        tipe: &str,
+        nama: &str,
+        penerima: bool,
+        param: Vec<Tipe>,
+        balik: Tipe,
+    ) {
+        self.metode.insert(
+            (tipe.to_string(), nama.to_string()),
+            (penerima, param, balik),
+        );
+    }
+
+    pub fn cari_metode(&self, tipe: &str, nama: &str) -> Option<(bool, Vec<Tipe>, Tipe)> {
+        self.metode
+            .get(&(tipe.to_string(), nama.to_string()))
+            .cloned()
     }
 
     /// Mendaftarkan nama `struct`/`enum`; `false` jika nama itu sudah terdaftar.
@@ -350,7 +376,56 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             Ok(Tipe::Unit)
         }
         JenisEkspr::Panggil { fungsi, arg } => {
+            if let JenisEkspr::Akses { objek, nama } = &fungsi.jenis {
+                let t = periksa_ekspr(objek, env)?;
+                let tipe = match &t {
+                    Tipe::Nama(n) => n.clone(),
+                    _ => {
+                        return Err(galat(
+                            fungsi.pos,
+                            format!("tipe {} tidak punya metode '{}'", t, nama),
+                        ))
+                    }
+                };
+                return match env.cari_metode(&tipe, nama) {
+                    Some((true, param, balik)) => {
+                        let label = format!("metode '{}::{}'", tipe, nama);
+                        periksa_argumen(&label, e.pos, arg, &param, env)?;
+                        Ok(balik)
+                    }
+                    _ => {
+                        let jenis = if env.cari_enum(&tipe).is_some() {
+                            "enum"
+                        } else {
+                            "struct"
+                        };
+                        Err(galat(
+                            fungsi.pos,
+                            format!("{} '{}' tidak punya metode '{}'", jenis, tipe, nama),
+                        ))
+                    }
+                };
+            }
             if let JenisEkspr::Jalur { tipe, nama } = &fungsi.jenis {
+                let punya_varian = env
+                    .cari_enum(tipe)
+                    .map_or(false, |v| v.iter().any(|(n, _)| n == nama));
+                if !punya_varian {
+                    if let Some((penerima, param, balik)) = env.cari_metode(tipe, nama) {
+                        if penerima {
+                            return Err(galat(
+                                fungsi.pos,
+                                format!(
+                                    "metode '{0}::{1}' butuh penerima; panggil sebagai a.{1}(..)",
+                                    tipe, nama
+                                ),
+                            ));
+                        }
+                        let label = format!("metode '{}::{}'", tipe, nama);
+                        periksa_argumen(&label, e.pos, arg, &param, env)?;
+                        return Ok(balik);
+                    }
+                }
                 let data = varian_enum(fungsi.pos, tipe, nama, env, false)?;
                 if arg.len() != data.len() {
                     return Err(galat(
@@ -380,44 +455,53 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             }
             let nama = match &fungsi.jenis {
                 JenisEkspr::Nama(n) => n,
-                JenisEkspr::Akses { .. } => {
-                    return Err(galat(fungsi.pos, "pemanggilan metode belum didukung"))
-                }
                 _ => return Err(galat(fungsi.pos, "hanya nama fungsi yang dapat dipanggil")),
             };
             let (param, balik) = env.cari_fungsi(nama).ok_or_else(|| {
                 galat(fungsi.pos, format!("fungsi '{}' belum didefinisikan", nama))
             })?;
-            if arg.len() != param.len() {
-                return Err(galat(
-                    e.pos,
-                    format!(
-                        "fungsi '{}' butuh {} argumen, diberi {}",
-                        nama,
-                        param.len(),
-                        arg.len()
-                    ),
-                ));
-            }
-            for (a, p) in arg.iter().zip(&param) {
-                let t = periksa_ekspr(a, env)?;
-                if t != *p {
-                    return Err(galat(
-                        a.pos,
-                        format!(
-                            "argumen bertipe {} tidak cocok dengan parameter bertipe {}",
-                            t, p
-                        ),
-                    ));
-                }
-            }
+            periksa_argumen(&format!("fungsi '{}'", nama), e.pos, arg, &param, env)?;
             Ok(balik)
         }
     }
 }
 
-/// Tipe data varian `tipe::nama`. Di ekspresi, `tipe` non-enum = fungsi terkait (belum
-/// didukung); di pola (`pola` = true) = bukan enum.
+/// Jumlah dan tipe argumen panggilan terhadap parameter (`label` = `fungsi 'f'` / `metode 'P::f'`).
+fn periksa_argumen(
+    label: &str,
+    pos: Posisi,
+    arg: &[Ekspr],
+    param: &[Tipe],
+    env: &mut Lingkungan,
+) -> Result<(), Kesalahan> {
+    if arg.len() != param.len() {
+        return Err(galat(
+            pos,
+            format!(
+                "{} butuh {} argumen, diberi {}",
+                label,
+                param.len(),
+                arg.len()
+            ),
+        ));
+    }
+    for (a, p) in arg.iter().zip(param) {
+        let t = periksa_ekspr(a, env)?;
+        if t != *p {
+            return Err(galat(
+                a.pos,
+                format!(
+                    "argumen bertipe {} tidak cocok dengan parameter bertipe {}",
+                    t, p
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Tipe data varian `tipe::nama`. Non-enum: di pola (`pola` = true) = bukan enum; di
+/// ekspresi = tidak punya varian/fungsi terkait itu.
 fn varian_enum(
     pos: Posisi,
     tipe: &str,
@@ -442,7 +526,7 @@ fn varian_enum(
         pos,
         match (dikenal, pola) {
             (true, true) => format!("'{}' bukan enum", tipe),
-            (true, false) => format!("fungsi terkait '{}::{}' belum didukung", tipe, nama),
+            (true, false) => format!("tipe '{}' tidak punya fungsi terkait '{}'", tipe, nama),
             (false, _) => format!("tipe '{}' tidak dikenal", tipe),
         },
     ))
@@ -614,9 +698,17 @@ fn berakhir_dengan_return(b: &Blok) -> bool {
     }
 }
 
-fn periksa_fungsi(f: &Fungsi, ttd: &TandaTangan, env: &mut Lingkungan) -> Result<(), Kesalahan> {
+fn periksa_fungsi(
+    f: &Fungsi,
+    ttd: &TandaTangan,
+    penerima: Option<Tipe>,
+    env: &mut Lingkungan,
+) -> Result<(), Kesalahan> {
     env.masuk();
     let lama = env.atur_balik(Some(ttd.1.clone()));
+    if let Some(t) = penerima {
+        env.definisikan("self", t, false);
+    }
     for (p, t) in f.param.iter().zip(&ttd.0) {
         env.definisikan(&p.nama, t.clone(), false);
     }
@@ -695,8 +787,9 @@ fn periksa_deklarasi(p: &Program, env: &mut Lingkungan) -> Result<(), Kesalahan>
     Ok(())
 }
 
-/// `impl` hanya untuk `struct`/`enum`; tiap metode unik per `impl` dan diperiksa seperti fungsi.
-fn periksa_impl(im: &Impl, env: &mut Lingkungan) -> Result<(), Kesalahan> {
+/// `impl` hanya untuk `struct`/`enum`; metode didaftarkan per `(tipe, nama)` (unik lintas
+/// `impl`, tidak boleh sama dengan varian enum) agar panggilan boleh mendahului definisi.
+fn daftar_impl(im: &Impl, env: &mut Lingkungan) -> Result<Vec<TandaTangan>, Kesalahan> {
     let untuk = &im.untuk;
     if !env.punya_tipe(&untuk.nama) {
         let pesan = if Tipe::dari_nama(&untuk.nama).is_some() {
@@ -706,8 +799,9 @@ fn periksa_impl(im: &Impl, env: &mut Lingkungan) -> Result<(), Kesalahan> {
         };
         return Err(galat(untuk.pos, pesan));
     }
-    for (i, f) in im.fungsi.iter().enumerate() {
-        if im.fungsi[..i].iter().any(|g| g.nama == f.nama) {
+    let mut hasil = Vec::new();
+    for f in &im.fungsi {
+        if env.cari_metode(&untuk.nama, &f.nama).is_some() {
             return Err(galat(
                 f.pos,
                 format!(
@@ -716,8 +810,30 @@ fn periksa_impl(im: &Impl, env: &mut Lingkungan) -> Result<(), Kesalahan> {
                 ),
             ));
         }
+        let bentrok = env
+            .cari_enum(&untuk.nama)
+            .map_or(false, |v| v.iter().any(|(n, _)| *n == f.nama));
+        if bentrok {
+            return Err(galat(
+                f.pos,
+                format!(
+                    "metode '{}' bentrok dengan varian enum '{}'",
+                    f.nama, untuk.nama
+                ),
+            ));
+        }
         let t = tanda_tangan(f, env)?;
-        periksa_fungsi(f, &t, env)?;
+        env.definisikan_metode(&untuk.nama, &f.nama, f.penerima, t.0.clone(), t.1.clone());
+        hasil.push(t);
+    }
+    Ok(hasil)
+}
+
+/// Badan tiap metode diperiksa seperti fungsi; `self` bertipe tipe `impl` dan tidak `mut`.
+fn periksa_impl(im: &Impl, ttd: &[TandaTangan], env: &mut Lingkungan) -> Result<(), Kesalahan> {
+    for (f, t) in im.fungsi.iter().zip(ttd) {
+        let penerima = f.penerima.then(|| Tipe::Nama(im.untuk.nama.clone()));
+        periksa_fungsi(f, t, penerima, env)?;
     }
     Ok(())
 }
@@ -740,11 +856,15 @@ pub fn periksa_program(p: &Program) -> Result<(), Kesalahan> {
         env.definisikan_fungsi(&f.nama, t.0.clone(), t.1.clone());
         tanda.push(t);
     }
-    for (f, t) in p.fungsi.iter().zip(&tanda) {
-        periksa_fungsi(f, t, &mut env)?;
-    }
+    let mut tanda_impl = Vec::new();
     for im in &p.impls {
-        periksa_impl(im, &mut env)?;
+        tanda_impl.push(daftar_impl(im, &mut env)?);
+    }
+    for (f, t) in p.fungsi.iter().zip(&tanda) {
+        periksa_fungsi(f, t, None, &mut env)?;
+    }
+    for (im, t) in p.impls.iter().zip(&tanda_impl) {
+        periksa_impl(im, t, &mut env)?;
     }
     Ok(())
 }
@@ -1303,13 +1423,6 @@ mod tests {
     }
 
     #[test]
-    fn pemanggilan_metode_belum_didukung_berposisi() {
-        let (p, b, k) = galat_di("a.b(c)");
-        assert_eq!(p, "pemanggilan metode belum didukung");
-        assert_eq!((b, k), (1, 1));
-    }
-
-    #[test]
     fn data_varian_enum_diperiksa_tipenya() {
         assert!(periksa_prog(&format!("{SP}enum E {{ A(i32, P), B }}")).is_ok());
         assert_eq!(
@@ -1549,7 +1662,7 @@ mod tests {
         assert_eq!((b, k), (1, 10));
         let (pesan, b, k) = galat_prog("struct P { x: i32 }\nfn f() { P::new() }");
         assert!(
-            pesan.contains("fungsi terkait 'P::new' belum didukung"),
+            pesan.contains("tipe 'P' tidak punya fungsi terkait 'new'"),
             "{}",
             pesan
         );
@@ -1666,5 +1779,137 @@ mod tests {
         let (pesan, b, k) = galat_e("fn f(e: E) -> i32 { match e { E::A(x, x) => 1, E::B => 0 } }");
         assert!(pesan.contains("nama 'x' ganda dalam pola"), "{}", pesan);
         assert_eq!((b, k), (2, 39));
+    }
+
+    const MS: &str = "struct P { x: i32 }\nimpl P {\n    fn dapat(self) -> i32 { self.x }\n    fn tambah(self, n: i32) -> i32 { self.x + n }\n    fn baru(x: i32) -> P { P { x: x } }\n}\n";
+
+    fn ok_m(isi: &str) {
+        let src = format!("{}{}", MS, isi);
+        assert!(periksa_prog(&src).is_ok(), "{:?}", periksa_prog(&src));
+    }
+
+    fn galat_m(isi: &str) -> (String, usize, usize) {
+        galat_prog(&format!("{}{}", MS, isi))
+    }
+
+    #[test]
+    fn metode_berpenerima_lolos_dengan_dan_tanpa_argumen() {
+        ok_m("fn g(p: P) -> i32 { p.dapat() + p.tambah(2) }");
+        ok_m("fn g() { let p = P::baru(1); let n: i32 = p.dapat(); }");
+    }
+
+    #[test]
+    fn metode_jumlah_dan_tipe_argumen_salah() {
+        let (pesan, b, k) = galat_m("fn g(p: P) -> i32 { p.tambah() }");
+        assert_eq!(pesan, "metode 'P::tambah' butuh 1 argumen, diberi 0");
+        assert_eq!((b, k), (7, 21));
+        let (pesan, b, k) = galat_m("fn g(p: P) -> i32 { p.tambah(true) }");
+        assert!(
+            pesan.contains("tidak cocok dengan parameter bertipe Int"),
+            "{}",
+            pesan
+        );
+        assert_eq!((b, k), (7, 30));
+    }
+
+    #[test]
+    fn fungsi_terkait_lolos_dan_argumen_diperiksa() {
+        ok_m("fn g() -> P { P::baru(1) }");
+        let (pesan, b, k) = galat_m("fn g() -> P { P::baru(1, 2) }");
+        assert_eq!(pesan, "metode 'P::baru' butuh 1 argumen, diberi 2");
+        assert_eq!((b, k), (7, 15));
+        let (pesan, _, _) = galat_m("fn g() -> P { P::baru(true) }");
+        assert!(
+            pesan.contains("tidak cocok dengan parameter bertipe Int"),
+            "{}",
+            pesan
+        );
+    }
+
+    #[test]
+    fn fungsi_terkait_dipanggil_sebagai_metode_ditolak() {
+        let (pesan, b, k) = galat_m("fn g(p: P) -> P { p.baru(1) }");
+        assert_eq!(pesan, "struct 'P' tidak punya metode 'baru'");
+        assert_eq!((b, k), (7, 19));
+    }
+
+    #[test]
+    fn metode_berpenerima_dipanggil_sebagai_jalur_ditolak() {
+        let (pesan, b, k) = galat_m("fn g() -> i32 { P::dapat() }");
+        assert_eq!(
+            pesan,
+            "metode 'P::dapat' butuh penerima; panggil sebagai a.dapat(..)"
+        );
+        assert_eq!((b, k), (7, 17));
+    }
+
+    #[test]
+    fn metode_tidak_ada_atau_objek_bukan_tipe_pengguna() {
+        let (pesan, _, _) = galat_m("fn g(p: P) { p.hilang() }");
+        assert_eq!(pesan, "struct 'P' tidak punya metode 'hilang'");
+        let (pesan, b, k) = galat_m("fn g(a: i32) { a.f() }");
+        assert_eq!(pesan, "tipe Int tidak punya metode 'f'");
+        assert_eq!((b, k), (7, 16));
+        let (pesan, _, _) = galat_m("fn g() { P::hilang() }");
+        assert_eq!(pesan, "tipe 'P' tidak punya fungsi terkait 'hilang'");
+    }
+
+    #[test]
+    fn panggilan_boleh_mendahului_definisi_dan_antar_metode() {
+        let src = "fn g(p: P) -> i32 { p.a() }\nstruct P { x: i32 }\nimpl P { fn a(self) -> i32 { self.b() + P::c() } }\nimpl P { fn b(self) -> i32 { 1 } fn c() -> i32 { 2 } }";
+        assert!(periksa_prog(src).is_ok(), "{:?}", periksa_prog(src));
+    }
+
+    #[test]
+    fn self_tidak_mut_dan_hanya_ada_pada_metode_berpenerima() {
+        let (pesan, _, _) =
+            galat_prog("struct P { x: i32 }\nimpl P { fn f(self) { self = self } }");
+        assert!(pesan.contains("mut"), "{}", pesan);
+        let (pesan, b, k) = galat_prog("struct P { x: i32 }\nimpl P { fn f() -> i32 { self.x } }");
+        assert!(pesan.contains("self"), "{}", pesan);
+        assert_eq!((b, k), (2, 26));
+    }
+
+    #[test]
+    fn badan_metode_memakai_medan_self_dan_tipe_balik_diperiksa() {
+        let (pesan, _, _) =
+            galat_prog("struct P { x: i32 }\nimpl P { fn f(self) -> bool { self.x } }");
+        assert!(pesan.contains("tidak cocok dengan tipe balik"), "{}", pesan);
+    }
+
+    #[test]
+    fn metode_pada_enum_dengan_match_self() {
+        let src = "enum E { A, B }\nimpl E { fn n(self) -> i32 { match self { E::A => 1, E::B => 2, } } fn awal() -> E { E::A } }\nfn g() -> i32 { let e = E::awal(); e.n() }";
+        assert!(periksa_prog(src).is_ok(), "{:?}", periksa_prog(src));
+        let (pesan, _, _) = galat_prog("enum E { A, B }\nimpl E { fn A() {} }");
+        assert_eq!(pesan, "metode 'A' bentrok dengan varian enum 'E'");
+        let (pesan, _, _) = galat_prog("enum E { A }\nfn g(e: E) { e.n() }");
+        assert_eq!(pesan, "enum 'E' tidak punya metode 'n'");
+    }
+
+    #[test]
+    fn metode_ganda_lintas_impl_ditolak_dan_beda_tipe_boleh() {
+        let (pesan, b, _) =
+            galat_prog("struct P { x: i32 }\nimpl P { fn f() {} }\nimpl P { fn f() {} }");
+        assert_eq!(pesan, "metode 'f' pada impl 'P' sudah didefinisikan");
+        assert_eq!(b, 3);
+        let src =
+            "struct P { x: i32 }\nstruct Q { y: i32 }\nimpl P { fn f() {} }\nimpl Q { fn f() {} }";
+        assert!(periksa_prog(src).is_ok());
+    }
+
+    #[test]
+    fn metode_mengembalikan_tipe_pengguna_dan_berantai() {
+        let src = "struct P { x: i32 }\nimpl P { fn salin(self) -> P { P { x: self.x } } fn dapat(self) -> i32 { self.x } }\nfn g(p: P) -> i32 { p.salin().dapat() }";
+        assert!(periksa_prog(src).is_ok(), "{:?}", periksa_prog(src));
+    }
+
+    #[test]
+    fn jalur_varian_tetap_diprioritaskan_dan_tipe_dasar_tak_punya_fungsi_terkait() {
+        let src =
+            "enum E { A(i32) }\nimpl E { fn baru() -> E { E::A(1) } }\nfn g() -> E { E::A(2) }";
+        assert!(periksa_prog(src).is_ok(), "{:?}", periksa_prog(src));
+        let (pesan, _, _) = galat_prog("fn g() { i32::baru() }");
+        assert_eq!(pesan, "tipe 'i32' tidak punya fungsi terkait 'baru'");
     }
 }
