@@ -1,10 +1,14 @@
-//! IR sederhana (M4 langkah 1-4): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
+//! IR sederhana (M4 langkah 1-5): pohon ekspresi berketik tanpa posisi, diturunkan dari AST
 //! yang sudah lolos pemeriksa. Mencakup literal, nama, `-e`, `!e`, operator biner, blok dengan
 //! `let`, `if`/`else`, `while`, `for` pada rentang, penugasan, `return`, panggilan fungsi, dan
-//! program berisi `struct` dan fungsi tingkat atas (`turunkan`), literal struct, dan akses medan; jenis lain ditolak dengan kesalahan berposisi.
+//! program berisi `struct`, `enum`, dan fungsi tingkat atas (`turunkan`), literal struct, akses
+//! medan, konstruksi varian `E::A`/`E::A(x)`, dan `match`; jenis lain ditolak berposisi.
 
 use crate::kesalahan::Kesalahan;
-use crate::parser::{Blok, Ekspr, Fungsi, JenisEkspr, NamaTipe, Op, Pernyataan, Posisi, Program};
+use crate::parser::{
+    Blok, Ekspr, Fungsi, JenisEkspr, JenisPola, Lengan, NamaTipe, Op, Pernyataan, Pola, Posisi,
+    Program,
+};
 use crate::pemeriksa::Lingkungan;
 use crate::tipe::{tipe_biner, tipe_negasi, tipe_tidak, Tipe};
 
@@ -74,6 +78,35 @@ pub enum JenisIr {
         objek: Box<Ir>,
         nama: String,
     },
+    /// `E::A` (`arg` kosong) atau `E::A(x, y)`; tipe = `Tipe::Nama(enumerasi)`.
+    Varian {
+        enumerasi: String,
+        varian: String,
+        arg: Vec<Ir>,
+    },
+    /// `match nilai { pola => badan, }`; `lengan` menurut urutan penulisan. Tipe = tipe badan
+    /// lengan (semua sama), atau `()` bila tanpa lengan. Pengikat pola berlaku di badan lengan.
+    Cocok {
+        nilai: Box<Ir>,
+        lengan: Vec<(PolaIr, Ir)>,
+    },
+}
+
+/// Pola `match` dalam IR.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolaIr {
+    /// Pola literal (`Int`, `Bool`, `Str`, `Char`) berupa `Ir` literal beserta tipenya.
+    Literal(Ir),
+    /// `_`.
+    Bebas,
+    /// Nama pengikat; tipenya = tipe bagian nilai yang dicocokkan.
+    Ikat(String),
+    /// `E::A` atau `E::A(p, q)`; `sub` kosong bila varian tanpa data.
+    Varian {
+        enumerasi: String,
+        varian: String,
+        sub: Vec<PolaIr>,
+    },
 }
 
 /// Deklarasi `struct` dalam IR; `medan` menurut urutan deklarasi.
@@ -81,6 +114,13 @@ pub enum JenisIr {
 pub struct StrukturIr {
     pub nama: String,
     pub medan: Vec<(String, Tipe)>,
+}
+
+/// Deklarasi `enum` dalam IR; `varian` menurut urutan deklarasi beserta tipe data tiap varian.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumIr {
+    pub nama: String,
+    pub varian: Vec<(String, Vec<Tipe>)>,
 }
 
 /// Fungsi tingkat atas dalam IR; `badan` berupa `Blok`.
@@ -92,10 +132,11 @@ pub struct FungsiIr {
     pub badan: Ir,
 }
 
-/// Program dalam IR (`struct` dan fungsi; `enum`/`impl` menyusul di langkah 5-6).
+/// Program dalam IR (`struct`, `enum`, dan fungsi; `impl` menyusul di langkah 6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProgramIr {
     pub struktur: Vec<StrukturIr>,
+    pub enumerasi: Vec<EnumIr>,
     pub fungsi: Vec<FungsiIr>,
 }
 
@@ -239,6 +280,21 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
             (JenisIr::Balik(nilai), Tipe::Unit)
         }
         JenisEkspr::Panggil { fungsi, arg } => {
+            if let JenisEkspr::Jalur { tipe, nama } = &fungsi.jenis {
+                if varian_data(fungsi.pos, tipe, nama, env).is_ok() {
+                    let mut hasil = Vec::new();
+                    for a in arg {
+                        hasil.push(turunkan_ekspr(a, env)?);
+                    }
+                    let jenis = JenisIr::Varian {
+                        enumerasi: tipe.clone(),
+                        varian: nama.clone(),
+                        arg: hasil,
+                    };
+                    let tipe = Tipe::Nama(tipe.clone());
+                    return Ok(Ir { jenis, tipe });
+                }
+            }
             let nama = match &fungsi.jenis {
                 JenisEkspr::Nama(n) => n,
                 _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
@@ -294,12 +350,104 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
             };
             (jenis, tipe)
         }
+        JenisEkspr::Jalur { tipe, nama } => {
+            varian_data(e.pos, tipe, nama, env)?;
+            let jenis = JenisIr::Varian {
+                enumerasi: tipe.clone(),
+                varian: nama.clone(),
+                arg: Vec::new(),
+            };
+            (jenis, Tipe::Nama(tipe.clone()))
+        }
+        JenisEkspr::Cocok { nilai, lengan } => {
+            let nilai = turunkan_ekspr(nilai, env)?;
+            let mut hasil = Vec::new();
+            let mut tipe_lengan: Option<Tipe> = None;
+            for c in lengan {
+                env.masuk();
+                let r = turunkan_lengan(c, &nilai.tipe, env);
+                env.keluar();
+                let (pola, badan) = r?;
+                match &tipe_lengan {
+                    None => tipe_lengan = Some(badan.tipe.clone()),
+                    Some(t) if *t != badan.tipe => {
+                        let pesan = format!(
+                            "cabang match bertipe {} tidak cocok dengan cabang pertama bertipe {}",
+                            badan.tipe, t
+                        );
+                        return Err(galat(c.badan.pos, pesan));
+                    }
+                    Some(_) => {}
+                }
+                hasil.push((pola, badan));
+            }
+            let tipe = tipe_lengan.unwrap_or(Tipe::Unit);
+            let jenis = JenisIr::Cocok {
+                nilai: Box::new(nilai),
+                lengan: hasil,
+            };
+            (jenis, tipe)
+        }
         _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
     };
     Ok(Ir { jenis, tipe })
 }
 
-/// Tipe dasar dulu, lalu `struct` terdaftar; selain itu kesalahan di posisi nama tipe.
+/// Tipe data varian `tipe::nama`; kesalahan bila `tipe` bukan `enum` atau tanpa varian itu.
+fn varian_data(
+    pos: Posisi,
+    tipe: &str,
+    nama: &str,
+    env: &Lingkungan,
+) -> Result<Vec<Tipe>, Kesalahan> {
+    let varian = match env.cari_enum(tipe) {
+        Some(v) => v,
+        None => return Err(galat(pos, format!("tipe '{}' bukan enum", tipe))),
+    };
+    for (n, data) in varian {
+        if n == nama {
+            return Ok(data);
+        }
+    }
+    Err(galat(pos, format!("enum '{}' tidak punya varian '{}'", tipe, nama)))
+}
+
+/// Pola terhadap tipe nilai `t`; pengikatnya didefinisikan di `env` (tidak `mut`).
+fn turunkan_pola(p: &Pola, t: &Tipe, env: &mut Lingkungan) -> Result<PolaIr, Kesalahan> {
+    let literal = |jenis: JenisIr, tipe: Tipe| PolaIr::Literal(Ir { jenis, tipe });
+    Ok(match &p.jenis {
+        JenisPola::Semua => PolaIr::Bebas,
+        JenisPola::Int(n) => literal(JenisIr::Int(*n), Tipe::Int),
+        JenisPola::Bool(b) => literal(JenisIr::Bool(*b), Tipe::Bool),
+        JenisPola::Str(s) => literal(JenisIr::Str(s.clone()), Tipe::Str),
+        JenisPola::Char(c) => literal(JenisIr::Char(*c), Tipe::Char),
+        JenisPola::Nama(n) => {
+            env.definisikan(n, t.clone(), false);
+            PolaIr::Ikat(n.clone())
+        }
+        JenisPola::Varian { tipe, nama, isi } => {
+            let data = varian_data(p.pos, tipe, nama, env)?;
+            let mut sub = Vec::new();
+            for (sp, d) in isi.iter().zip(&data) {
+                sub.push(turunkan_pola(sp, d, env)?);
+            }
+            PolaIr::Varian {
+                enumerasi: tipe.clone(),
+                varian: nama.clone(),
+                sub,
+            }
+        }
+    })
+}
+
+/// Satu lengan `match`: pola (pengikat berlaku di badan), lalu badan.
+fn turunkan_lengan(c: &Lengan, t: &Tipe, env: &mut Lingkungan) -> Result<(PolaIr, Ir), Kesalahan> {
+    let pola = turunkan_pola(&c.pola, t, env)?;
+    let badan = turunkan_ekspr(&c.badan, env)?;
+    Ok((pola, badan))
+}
+
+/// Tipe dasar dulu, lalu `struct`/`enum` terdaftar; selain itu kesalahan di posisi nama tipe.
 fn selesaikan(n: &NamaTipe, env: &Lingkungan) -> Result<Tipe, Kesalahan> {
     if let Some(t) = Tipe::dari_nama(&n.nama) {
         return Ok(t);
@@ -322,19 +470,20 @@ fn tanda_tangan(f: &Fungsi, env: &Lingkungan) -> Result<(Vec<Tipe>, Tipe), Kesal
     Ok((param, balik))
 }
 
-/// Menurunkan program yang sudah lolos `periksa_program`. `enum` dan `impl` ditolak di posisi
-/// deklarasinya (langkah 5-6). Nama dan medan `struct` didaftarkan dulu. Tanda tangan semua fungsi dikumpulkan dulu,
-/// sehingga panggilan boleh mendahului definisi dan rekursi sah.
+/// Menurunkan program yang sudah lolos `periksa_program`. `impl` ditolak di posisi deklarasinya
+/// (langkah 6). Nama `struct`/`enum` didaftarkan dulu, lalu medan `struct` dan varian `enum`.
+/// Tanda tangan semua fungsi dikumpulkan dulu, sehingga panggilan boleh mendahului definisi dan
+/// rekursi sah.
 pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
-    if let Some(e) = p.enumerasi.first() {
-        return Err(galat(e.pos, "enum belum dapat diturunkan ke IR"));
-    }
     if let Some(i) = p.impls.first() {
         return Err(galat(i.pos, "impl belum dapat diturunkan ke IR"));
     }
     let mut env = Lingkungan::baru();
     for st in &p.struktur {
         env.definisikan_tipe(&st.nama);
+    }
+    for en in &p.enumerasi {
+        env.definisikan_tipe(&en.nama);
     }
     let mut struktur = Vec::new();
     for st in &p.struktur {
@@ -346,6 +495,22 @@ pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
         struktur.push(StrukturIr {
             nama: st.nama.clone(),
             medan,
+        });
+    }
+    let mut enumerasi = Vec::new();
+    for en in &p.enumerasi {
+        let mut varian = Vec::new();
+        for v in &en.varian {
+            let mut data = Vec::new();
+            for d in &v.data {
+                data.push(selesaikan(d, &env)?);
+            }
+            varian.push((v.nama.clone(), data));
+        }
+        env.definisikan_enum(&en.nama, varian.clone());
+        enumerasi.push(EnumIr {
+            nama: en.nama.clone(),
+            varian,
         });
     }
     let mut tanda = Vec::new();
@@ -371,7 +536,11 @@ pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
             badan: badan?,
         });
     }
-    Ok(ProgramIr { struktur, fungsi })
+    Ok(ProgramIr {
+        struktur,
+        enumerasi,
+        fungsi,
+    })
 }
 
 /// Syarat `if`/`while`: harus bertipe `Bool`.
@@ -564,7 +733,7 @@ mod tests {
     #[test]
     fn jenis_belum_didukung_ditolak_berposisi() {
         let pesan = "ekspresi ini belum dapat diturunkan ke IR";
-        for src in ["a.f(1)", "E::A(1)", "1..2", "E::A", "match 1 { _ => 2, }"] {
+        for src in ["a.f(1)", "E::f(1)", "1..2"] {
             assert_eq!(ir(src).unwrap_err().pesan, pesan, "{}", src);
         }
         assert_eq!(salah("a.f(1)"), (pesan.to_string(), 1, 1));
@@ -799,19 +968,10 @@ mod tests {
     }
 
     #[test]
-    fn enum_dan_impl_ditolak_berposisi() {
-        let galat_di = |src: &str| {
-            let k = program(src).unwrap_err();
-            (k.pesan, k.baris, k.kolom)
-        };
-        assert_eq!(
-            galat_di("fn f() { }\nenum E { A }"),
-            ("enum belum dapat diturunkan ke IR".to_string(), 2, 1)
-        );
-        assert_eq!(
-            galat_di("struct P { a: i32 }\nimpl P { fn f(self) { } }"),
-            ("impl belum dapat diturunkan ke IR".to_string(), 2, 1)
-        );
+    fn impl_ditolak_berposisi() {
+        let k = program("struct P { a: i32 }\nimpl P { fn f(self) { } }").unwrap_err();
+        assert_eq!(k.pesan, "impl belum dapat diturunkan ke IR");
+        assert_eq!((k.baris, k.kolom), (2, 1));
     }
 
     #[test]
@@ -880,6 +1040,133 @@ mod tests {
             "struct P { a: i32 } fn f(p: P) -> i32 { p.a + 1 } fn g() -> P { P { a: f(P { a: 2 }) } }",
         )
         .unwrap();
+        for f in &h.fungsi {
+            assert_eq!(f.badan.tipe, f.balik);
+        }
+    }
+
+    #[test]
+    fn enum_didaftarkan_dengan_varian_bertipe() {
+        let h = program("enum E { A, B(i32, bool) }\nenum F { X(E) }").unwrap();
+        assert_eq!(h.enumerasi.len(), 2);
+        assert_eq!(h.enumerasi[0].nama, "E");
+        let varian = vec![
+            ("A".to_string(), vec![]),
+            ("B".to_string(), vec![Tipe::Int, Tipe::Bool]),
+        ];
+        assert_eq!(h.enumerasi[0].varian, varian);
+        let data = vec![Tipe::Nama("E".into())];
+        assert_eq!(h.enumerasi[1].varian, vec![("X".to_string(), data)]);
+    }
+
+    #[test]
+    fn enum_bebas_urutan_deklarasi_dan_dipakai_struct() {
+        let h = program("fn f(p: P) -> E { p.e } struct P { e: E } enum E { A }").unwrap();
+        assert_eq!(h.fungsi[0].balik, Tipe::Nama("E".into()));
+        assert_eq!(h.struktur[0].medan[0].1, Tipe::Nama("E".into()));
+    }
+
+    #[test]
+    fn konstruksi_varian_tanpa_dan_dengan_data() {
+        let src = "enum E { A, B(i32) } fn a() -> E { E::A } fn b() -> E { E::B(7) }";
+        let h = program(src).unwrap();
+        let a = nilai_badan(&h.fungsi[0]);
+        assert_eq!(a.tipe, Tipe::Nama("E".into()));
+        assert!(matches!(&a.jenis, JenisIr::Varian { enumerasi, varian, arg }
+            if enumerasi == "E" && varian == "A" && arg.is_empty()));
+        let b = nilai_badan(&h.fungsi[1]);
+        assert_eq!(b.tipe, Tipe::Nama("E".into()));
+        match &b.jenis {
+            JenisIr::Varian { varian, arg, .. } => {
+                assert_eq!(varian, "B");
+                assert_eq!(arg[0], lit(JenisIr::Int(7), Tipe::Int));
+            }
+            lain => panic!("bukan varian: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn match_dengan_pola_varian_dan_pengikat() {
+        let h = program(
+            "enum E { A, B(i32) } \
+             fn f(e: E) -> i32 { match e { E::A => 0, E::B(1) => 1, E::B(n) => n, } }",
+        )
+        .unwrap();
+        let m = nilai_badan(&h.fungsi[0]);
+        assert_eq!(m.tipe, Tipe::Int);
+        let (nilai, lengan) = match &m.jenis {
+            JenisIr::Cocok { nilai, lengan } => (nilai, lengan),
+            lain => panic!("bukan match: {:?}", lain),
+        };
+        assert_eq!(nilai.tipe, Tipe::Nama("E".into()));
+        assert_eq!(lengan.len(), 3);
+        assert!(matches!(&lengan[0].0, PolaIr::Varian { varian, sub, .. }
+            if varian == "A" && sub.is_empty()));
+        assert!(matches!(&lengan[1].0, PolaIr::Varian { sub, .. }
+            if matches!(&sub[0], PolaIr::Literal(l) if l.jenis == JenisIr::Int(1))));
+        assert!(matches!(&lengan[2].0, PolaIr::Varian { sub, .. }
+            if sub[0] == PolaIr::Ikat("n".into())));
+        assert_eq!(lengan[2].1, lit(JenisIr::Nama("n".into()), Tipe::Int));
+    }
+
+    #[test]
+    fn match_pola_literal_pengikat_dan_bebas() {
+        let h = program("fn f(n: i32) -> bool { match n { 0 => true, x => x > 5, } }").unwrap();
+        let m = nilai_badan(&h.fungsi[0]);
+        assert_eq!(m.tipe, Tipe::Bool);
+        match &m.jenis {
+            JenisIr::Cocok { lengan, .. } => {
+                let nol = PolaIr::Literal(lit(JenisIr::Int(0), Tipe::Int));
+                assert_eq!(lengan[0].0, nol);
+                assert_eq!(lengan[1].0, PolaIr::Ikat("x".into()));
+                assert_eq!(lengan[1].1.tipe, Tipe::Bool);
+            }
+            lain => panic!("bukan match: {:?}", lain),
+        }
+        let h = program("fn g(s: str) -> i32 { match s { \"a\" => 1, _ => 2, } }").unwrap();
+        match &nilai_badan(&h.fungsi[0]).jenis {
+            JenisIr::Cocok { lengan, .. } => {
+                let a = PolaIr::Literal(lit(JenisIr::Str("a".into()), Tipe::Str));
+                assert_eq!(lengan[0].0, a);
+                assert_eq!(lengan[1].0, PolaIr::Bebas);
+            }
+            lain => panic!("bukan match: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn pengikat_match_tidak_bocor_dan_tipe_lengan() {
+        let mut env = Lingkungan::baru();
+        let e = parse_ekspr(&tokenisasi("match 1 { x => x, }").unwrap()).unwrap();
+        let h = turunkan_ekspr(&e, &mut env).unwrap();
+        assert_eq!(h.tipe, Tipe::Int);
+        assert!(env.cari("x").is_none());
+    }
+
+    #[test]
+    fn lengan_beda_tipe_ditolak_berposisi() {
+        let (pesan, baris, kolom) = salah("match 1 { 0 => 1, _ => 2.5, }");
+        assert!(pesan.starts_with("cabang match bertipe"));
+        assert_eq!((baris, kolom), (1, 24));
+    }
+
+    #[test]
+    fn jalur_dan_varian_tak_dikenal_ditolak() {
+        assert_eq!(salah("E::A"), ("tipe 'E' bukan enum".to_string(), 1, 1));
+        let mut env = Lingkungan::baru();
+        env.definisikan_tipe("E");
+        env.definisikan_enum("E", vec![("A".to_string(), vec![])]);
+        let e = parse_ekspr(&tokenisasi("E::Z").unwrap()).unwrap();
+        let k = turunkan_ekspr(&e, &mut env).unwrap_err();
+        assert_eq!(k.pesan, "enum 'E' tidak punya varian 'Z'");
+    }
+
+    #[test]
+    fn tipe_ir_enum_sama_dengan_pemeriksa() {
+        let src = "enum E { A, B(i32) } \
+                   fn f(e: E) -> i32 { match e { E::A => 0, E::B(n) => n, } } \
+                   fn g() -> i32 { f(E::B(2)) + f(E::A) }";
+        let h = program(src).unwrap();
         for f in &h.fungsi {
             assert_eq!(f.badan.tipe, f.balik);
         }
