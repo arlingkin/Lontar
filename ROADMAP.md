@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0 (fondasi), M1 (lexer), M2 (parser lengkap), M2b (lexer/parser string, char, `.`, literal struct, `match`, enum berdata), M3 (pemeriksa tipe langkah 1-7), dan M3b (pemeriksa untuk fitur M2b, termasuk metode dan fungsi terkait dengan penerima `self`) selesai. 236 tes lulus (235 unit + 1 integrasi), CI hijau pada 29dc06f.
-**Tugas sesi berikutnya: M4 langkah 1 (IR: definisi dan penurunan ekspresi; rincian di Berikutnya #1).**
+M0-M3b selesai (lexer, parser, pemeriksa tipe termasuk string/char, struct, enum, `match`, metode). M4 (IR) langkah 1 selesai: `src/ir.rs` menurunkan literal, nama, `-`/`!`, operator biner, dan blok dengan `let` ke IR berketik. 248 tes lulus (247 unit + 1 integrasi), CI hijau pada d27d8fc.
+**Tugas sesi berikutnya: M4 langkah 2 (IR kontrol alur; rincian di Berikutnya #1).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -11,6 +11,7 @@ M0 (fondasi), M1 (lexer), M2 (parser lengkap), M2b (lexer/parser string, char, `
 - Tanpa dependensi eksternal sampai ada kebutuhan nyata. Dependensi baru hanya dengan persetujuan eksplisit; catat alasan di sini dan pin versi eksak.
 - Versi: MSRV Rust 1.75.0 (CI menguji 1.75.0 dan stable); `Cargo.lock` di-commit dan CI memakai `--locked`. `version` di `Cargo.toml` (SemVer 0.x) hanya dinaikkan saat milestone ditutup, di commit tersendiri, bersama pembaruan README dan ROADMAP.
 - Posisi pada AST (diputuskan 2026-11-28): `Posisi { baris, kolom }` = token pertama node. `Ekspr` menjadi struct `{ jenis: JenisEkspr, pos }` dengan `PartialEq` yang mengabaikan `pos` (tes AST lama tetap valid). Deklarasi dan nama tipe juga berposisi (`pos` pada `Let`/`Fungsi`/`Param`/`Medan`/`Struktur`/`Varian`/`Enumerasi`/`Impl`; `NamaTipe { nama, pos }`; `Enumerasi.varian` = `Vec<Varian>`), semua `PartialEq` mengabaikan `pos`. Detail di SPEC.md.
+- IR (diputuskan 2026-12-01): tiap node IR membawa `tipe` (`Ir { jenis, tipe }`) dan tanpa posisi, supaya backend tidak menghitung ulang tipe; `turunkan_ekspr` menghitung tipe dengan aturan `src/tipe.rs` dan `Lingkungan`, dan mengandaikan AST sudah lolos pemeriksa. Jenis yang belum dicakup ditolak dengan kesalahan berposisi.
 - Pemeriksa tipe melapor kesalahan pertama saja (`Result<_, Kesalahan>`); pelaporan banyak kesalahan menyusul.
 ## Selesai
 - [x] 2026-11-24: Membuat SPEC.md awal dan roadmap proyek.
@@ -41,22 +42,23 @@ M0 (fondasi), M1 (lexer), M2 (parser lengkap), M2b (lexer/parser string, char, `
 - [x] 2026-12-01: M3b langkah 1: `Tipe::Str`/`Tipe::Char` (`str`, `char`; hanya `==`/`!=`), tabel medan struct di `Lingkungan`; pemeriksa memeriksa string/char, akses `a.b` (objek harus struct, medan harus ada), dan literal struct (medan ada, tidak ganda, tipe sama, tidak kurang); 14 tes baru; CI hijau pada 1d87401.
 - [x] 2026-12-01: M3b langkah 2: tabel enum di `Lingkungan`; pemeriksa memeriksa `E::A` dan `E::A(x, y)` (jumlah/tipe data) dan `match` (tipe pola, pengikat tidak `mut` yang berlaku di lengan, badan satu tipe, kelengkapan sederhana: `_`/pengikat, `true`+`false`, atau semua varian); 14 tes baru; 220 tes lulus; CI hijau pada 257391d.
 - [x] 2026-12-01: M3b langkah 3: `self` sebagai parameter pertama metode di `impl` (`Fungsi.penerima: bool`; `self` di luar `impl`, bukan pertama, atau ganda = kesalahan parser berposisi); tabel metode `(tipe, nama) -> (penerima, param, balik)` di `Lingkungan`, diisi sebelum badan diperiksa (`daftar_impl`); `self` bertipe tipe `impl` dan tidak `mut`; `a.f(x)` (metode berpenerima) dan `Tipe::f(x)` (fungsi terkait; varian enum diprioritaskan) diperiksa jumlah/tipe argumennya; metode ganda lintas `impl` dan metode bentrok varian enum ditolak; semua pesan `belum didukung` untuk metode dan fungsi terkait dihapus. 17 tes baru (4 parser, 13 pemeriksa), 1 tes lama diganti; 236 tes lulus, fmt bersih, 0 warning; CI hijau pada 29dc06f.
+- [x] 2026-12-01: M4 langkah 1: `src/ir.rs` (`Ir`, `JenisIr`, `PernyataanIr`, `turunkan_ekspr`): literal, nama, `-`, `!`, operator biner, blok dengan `let` (lingkup tidak bocor); tipe tiap node sama dengan hasil `periksa_ekspr`; jenis lain ditolak berposisi (`ekspresi ini belum dapat diturunkan ke IR`). 12 tes baru; 248 tes lulus, fmt bersih, 0 warning; CI hijau pada d27d8fc.
 ## Berikutnya
-1. **M4 langkah 1: IR dan penurunan ekspresi** (tugas sesi depan)
-   - Tujuan: `src/ir.rs` dengan tipe IR sederhana dan `turunkan_ekspr` untuk literal, nama, operator biner/unar, dan `let`/blok; belum fungsi, `struct`, `enum`, `match`.
-   - Berkas: `src/ir.rs` (baru), `src/lib.rs` (deklarasi modul), SPEC.md (format IR), README.md (daftar kode). Baca `JenisEkspr`, `Op`, `periksa_ekspr`, dan `Tipe` sebelum menulis.
-   - Langkah: (1) putuskan di awal dan catat di Keputusan desain: IR membawa tipe tiap ekspresi (hasil pemeriksa) atau menurunkan tipe sendiri; (2) definisikan `Ir`/`Ekspr` IR (tanpa `pos` bila tak perlu); (3) `turunkan_ekspr(&Ekspr, ..) -> Ir` hanya untuk jenis di atas, jenis lain `Err` berposisi; (4) tes per jenis dan satu tes yang memeriksa lalu menurunkan program kecil; (5) format IR di SPEC.md.
+1. **M4 langkah 2: IR kontrol alur** (tugas sesi depan)
+   - Tujuan: `turunkan_ekspr` juga menurunkan `if`/`else`, `while`, `for` (rentang), penugasan `x = e`, dan `return`; belum fungsi, panggilan, `struct`, `enum`, `match`.
+   - Berkas: `src/ir.rs`, SPEC.md (bagian IR), README.md (baris `src/ir.rs`). Baca arm `Jika`/`Selama`/`Untuk`/`Tugas`/`Balik`/`Rentang` di `periksa_ekspr` (aturan tipe: syarat `Bool`, cabang sama, tanpa `else` = `()`, `for` variabel `Int` tak `mut`, `return` bertipe `()`) sebelum menulis.
+   - Langkah: (1) tambah varian `JenisIr::Jika`, `Selama`, `Untuk { nama, awal, akhir, termasuk, badan }`, `Tugas { nama, nilai }`, `Balik(Option<Box<Ir>>)`; (2) tipe hasil mengikuti pemeriksa (`Jika` = tipe cabang, `Selama`/`Untuk`/`Tugas`/`Balik` = `()`); (3) `Untuk` mendefinisikan variabel `Int` di lingkup sendiri; (4) tes per jenis dan tes kesamaan tipe dengan `periksa_ekspr`; (5) SPEC.md dan README.md.
    - Selesai bila: tes lama dan baru lulus, `cargo fmt --check` bersih, 0 warning, CI hijau; SPEC.md dan README.md cocok.
-   - Awas: `Tipe` tidak `Copy`; tanpa dependensi baru; jangan memperluas ke fungsi/`struct`/`match` (langkah berikutnya).
-2. M4 langkah 2: IR untuk `if`/`while`/`for`/penugasan/`return`, fungsi, dan panggilan; `turunkan(&Program) -> Ir`.
-3. M4 langkah 3: IR untuk `struct`/`enum`/`match`, metode (penerima `self` menjadi argumen pertama) dan fungsi terkait; format IR lengkap di SPEC.md.
+   - Awas: `Tipe` tidak `Copy`; `else if` = `Jika` bersarang di `lainnya`; iter `for` selain `Rentang` ditolak seperti di pemeriksa; tanpa dependensi baru.
+2. M4 langkah 3: fungsi dan panggilan (`FungsiIr`, `ProgramIr`, `turunkan(&Program) -> ProgramIr`); lingkungan tanda tangan fungsi.
+3. M4 langkah 4: IR untuk `struct`/`enum`/`match`, metode (penerima `self` menjadi argumen pertama) dan fungsi terkait; format IR lengkap di SPEC.md.
 4. M5: backend JavaScript (`ke_js`) dengan tes snapshot dan satu tes yang menjalankan hasilnya di `node`.
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
 - M2b (susulan): lexer string/char/escape/`/* */`; parser akses `.`, literal struct, `match`, varian enum berdata; tiap fitur dengan tes dan SPEC. Selesai (CI hijau pada dbcb396).
 - M3b: pemeriksa untuk string/char, akses `.`, literal struct (langkah 1), enum/jalur/`match` (langkah 2), dan metode/fungsi terkait (langkah 3). Selesai (CI hijau pada 29dc06f); tiap aturan dengan tes dan SPEC.
-- M4 IR: `src/ir.rs` dan `turunkan(&Program) -> Ir`; putuskan di awal apakah memakai AST berketik; selesai bila program contoh diturunkan dan format IR terdokumentasi di SPEC.md.
+- M4 IR (langkah 1 selesai, CI hijau pada d27d8fc; langkah 2-4 di Berikutnya): `src/ir.rs` dan `turunkan(&Program) -> ProgramIr` (IR berketik, diputuskan); selesai bila program contoh diturunkan dan format IR terdokumentasi di SPEC.md.
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
 - M6 `match` dan enum lengkap lintas pemeriksa, IR, dan JS.
 - M7 backend Python, lalu C (satu backend per sesi).
