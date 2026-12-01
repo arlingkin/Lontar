@@ -4,7 +4,7 @@
 //! lain ditolak dengan kesalahan berposisi.
 
 use crate::kesalahan::Kesalahan;
-use crate::parser::{Blok, Ekspr, JenisEkspr, Op, Pernyataan, Posisi};
+use crate::parser::{Blok, Ekspr, Fungsi, JenisEkspr, Op, Pernyataan, Posisi, Program};
 use crate::pemeriksa::Lingkungan;
 use crate::tipe::{tipe_biner, tipe_negasi, tipe_tidak, Tipe};
 
@@ -59,6 +59,26 @@ pub enum JenisIr {
         nilai: Box<Ir>,
     },
     Balik(Option<Box<Ir>>),
+    /// Panggilan fungsi tingkat atas; tipe = tipe balik fungsi.
+    Panggil {
+        fungsi: String,
+        arg: Vec<Ir>,
+    },
+}
+
+/// Fungsi tingkat atas dalam IR; `badan` berupa `Blok`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FungsiIr {
+    pub nama: String,
+    pub param: Vec<(String, Tipe)>,
+    pub balik: Tipe,
+    pub badan: Ir,
+}
+
+/// Program dalam IR (sementara hanya fungsi; `struct`/`enum`/`impl` menyusul di langkah 4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProgramIr {
+    pub fungsi: Vec<FungsiIr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,9 +220,87 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
             };
             (JenisIr::Balik(nilai), Tipe::Unit)
         }
+        JenisEkspr::Panggil { fungsi, arg } => {
+            let nama = match &fungsi.jenis {
+                JenisEkspr::Nama(n) => n,
+                _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
+            };
+            let (_, balik) = env.cari_fungsi(nama).ok_or_else(|| {
+                galat(fungsi.pos, format!("fungsi '{}' belum didefinisikan", nama))
+            })?;
+            let mut hasil = Vec::new();
+            for a in arg {
+                hasil.push(turunkan_ekspr(a, env)?);
+            }
+            let jenis = JenisIr::Panggil {
+                fungsi: nama.clone(),
+                arg: hasil,
+            };
+            (jenis, balik)
+        }
         _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
     };
     Ok(Ir { jenis, tipe })
+}
+
+/// Tipe dasar dari nama tipe; tipe pengguna ditolak di posisi nama tipe sampai langkah 4.
+fn tipe_dasar(n: &crate::parser::NamaTipe) -> Result<Tipe, Kesalahan> {
+    Tipe::dari_nama(&n.nama).ok_or_else(|| {
+        let pesan = format!("tipe '{}' belum dapat diturunkan ke IR", n.nama);
+        galat(n.pos, pesan)
+    })
+}
+
+fn tanda_tangan(f: &Fungsi) -> Result<(Vec<Tipe>, Tipe), Kesalahan> {
+    let mut param = Vec::new();
+    for p in &f.param {
+        param.push(tipe_dasar(&p.tipe)?);
+    }
+    let balik = match &f.balik {
+        Some(n) => tipe_dasar(n)?,
+        None => Tipe::Unit,
+    };
+    Ok((param, balik))
+}
+
+/// Menurunkan program yang sudah lolos `periksa_program`. `struct`, `enum`, dan `impl`
+/// ditolak di posisi deklarasinya (langkah 4). Tanda tangan semua fungsi dikumpulkan dulu,
+/// sehingga panggilan boleh mendahului definisi dan rekursi sah.
+pub fn turunkan(p: &Program) -> Result<ProgramIr, Kesalahan> {
+    if let Some(s) = p.struktur.first() {
+        return Err(galat(s.pos, "struct belum dapat diturunkan ke IR"));
+    }
+    if let Some(e) = p.enumerasi.first() {
+        return Err(galat(e.pos, "enum belum dapat diturunkan ke IR"));
+    }
+    if let Some(i) = p.impls.first() {
+        return Err(galat(i.pos, "impl belum dapat diturunkan ke IR"));
+    }
+    let mut env = Lingkungan::baru();
+    let mut tanda = Vec::new();
+    for f in &p.fungsi {
+        let t = tanda_tangan(f)?;
+        env.definisikan_fungsi(&f.nama, t.0.clone(), t.1.clone());
+        tanda.push(t);
+    }
+    let mut fungsi = Vec::new();
+    for (f, (tipe_param, balik)) in p.fungsi.iter().zip(tanda) {
+        env.masuk();
+        let mut param = Vec::new();
+        for (q, t) in f.param.iter().zip(tipe_param) {
+            env.definisikan(&q.nama, t.clone(), false);
+            param.push((q.nama.clone(), t));
+        }
+        let badan = blok_ir(&f.badan, &mut env);
+        env.keluar();
+        fungsi.push(FungsiIr {
+            nama: f.nama.clone(),
+            param,
+            balik,
+            badan: badan?,
+        });
+    }
+    Ok(ProgramIr { fungsi })
 }
 
 /// Syarat `if`/`while`: harus bertipe `Bool`.
@@ -397,7 +495,8 @@ mod tests {
         let pesan = "ekspresi ini belum dapat diturunkan ke IR";
         for src in [
             "a.b",
-            "f(1)",
+            "a.f(1)",
+            "E::A(1)",
             "1..2",
             "P { a: 1 }",
             "E::A",
@@ -405,7 +504,7 @@ mod tests {
         ] {
             assert_eq!(ir(src).unwrap_err().pesan, pesan, "{}", src);
         }
-        assert_eq!(salah("f(1)"), (pesan.to_string(), 1, 1));
+        assert_eq!(salah("a.f(1)"), (pesan.to_string(), 1, 1));
         assert_eq!(salah("1 + (2..3)").2, 5);
     }
 
@@ -553,5 +652,113 @@ mod tests {
             let turun = turunkan_ekspr(&e, &mut Lingkungan::baru()).unwrap();
             assert_eq!(periksa, turun.tipe, "{}", src);
         }
+    }
+
+    fn program(src: &str) -> Result<ProgramIr, Kesalahan> {
+        let p = crate::parser::parse_program(&tokenisasi(src)?)?;
+        crate::pemeriksa::periksa_program(&p)?;
+        turunkan(&p)
+    }
+
+    #[test]
+    fn fungsi_tanpa_dan_dengan_parameter() {
+        let h = program("fn nol() { } fn tambah(a: i32, b: i32) -> i32 { a + b }").unwrap();
+        assert_eq!(h.fungsi.len(), 2);
+        assert_eq!(h.fungsi[0].nama, "nol");
+        assert!(h.fungsi[0].param.is_empty());
+        assert_eq!(h.fungsi[0].balik, Tipe::Unit);
+        assert_eq!(h.fungsi[0].badan.tipe, Tipe::Unit);
+        let t = &h.fungsi[1];
+        let param = vec![("a".to_string(), Tipe::Int), ("b".to_string(), Tipe::Int)];
+        assert_eq!(t.param, param);
+        assert_eq!(t.balik, Tipe::Int);
+        assert_eq!(t.badan.tipe, Tipe::Int);
+    }
+
+    fn nilai_badan(f: &FungsiIr) -> &Ir {
+        match &f.badan.jenis {
+            JenisIr::Blok { nilai, .. } => nilai.as_deref().expect("badan tanpa nilai"),
+            lain => panic!("bukan blok: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn panggilan_bertipe_balik_fungsi() {
+        let h = program("fn dua() -> i32 { 2 } fn f() -> i32 { dua() + 1 }").unwrap();
+        match &nilai_badan(&h.fungsi[1]).jenis {
+            JenisIr::Biner { kiri, .. } => {
+                assert_eq!(kiri.tipe, Tipe::Int);
+                assert!(matches!(&kiri.jenis, JenisIr::Panggil { fungsi, arg }
+                    if fungsi == "dua" && arg.is_empty()));
+            }
+            lain => panic!("bukan biner: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn panggilan_membawa_argumen_bertipe() {
+        let h =
+            program("fn g(a: f64, b: bool) -> f64 { a } fn f() -> f64 { g(1.5, true) }").unwrap();
+        let n = nilai_badan(&h.fungsi[1]);
+        assert_eq!(n.tipe, Tipe::Float);
+        match &n.jenis {
+            JenisIr::Panggil { arg, .. } => {
+                assert_eq!(arg[0].tipe, Tipe::Float);
+                assert_eq!(arg[1].tipe, Tipe::Bool);
+            }
+            lain => panic!("bukan panggilan: {:?}", lain),
+        }
+    }
+
+    #[test]
+    fn rekursi_dan_panggilan_sebelum_definisi() {
+        let h = program(
+            "fn utama() -> i32 { fakt(3) } \
+             fn fakt(n: i32) -> i32 { if n <= 1 { return 1 }; n * fakt(n - 1) }",
+        )
+        .unwrap();
+        assert_eq!(h.fungsi[0].badan.tipe, Tipe::Int);
+        assert_eq!(h.fungsi[1].balik, Tipe::Int);
+    }
+
+    #[test]
+    fn parameter_terlihat_di_badan() {
+        let h = program("fn f(x: i32) -> i32 { let y = x * 2; y }").unwrap();
+        assert_eq!(nilai_badan(&h.fungsi[0]).tipe, Tipe::Int);
+    }
+
+    #[test]
+    fn tipe_ir_program_sama_dengan_pemeriksa() {
+        let h = program("fn a(x: i32) -> bool { x > 0 } fn b() -> bool { a(1) && !a(2) }").unwrap();
+        for f in &h.fungsi {
+            assert_eq!(f.badan.tipe, f.balik);
+        }
+    }
+
+    #[test]
+    fn struct_enum_impl_ditolak_berposisi() {
+        let galat_di = |src: &str| {
+            let k = program(src).unwrap_err();
+            (k.pesan, k.baris, k.kolom)
+        };
+        assert_eq!(
+            galat_di("fn f() { }\nstruct P { a: i32 }"),
+            ("struct belum dapat diturunkan ke IR".to_string(), 2, 1)
+        );
+        assert_eq!(
+            galat_di("enum E { A }"),
+            ("enum belum dapat diturunkan ke IR".to_string(), 1, 1)
+        );
+        assert_eq!(
+            galat_di("struct P { a: i32 }\nimpl P { fn f(self) { } }").0,
+            "struct belum dapat diturunkan ke IR"
+        );
+        // `impl` tanpa tipe sah tidak lolos pemeriksa, jadi diuji langsung pada `turunkan`.
+        let p = crate::parser::parse_program(&tokenisasi("impl P { }").unwrap()).unwrap();
+        let k = turunkan(&p).unwrap_err();
+        assert_eq!(
+            (k.pesan.as_str(), k.baris, k.kolom),
+            ("impl belum dapat diturunkan ke IR", 1, 1)
+        );
     }
 }
