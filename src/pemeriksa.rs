@@ -684,7 +684,10 @@ fn pola_baris_lengkap(
                     gabung_tipe.extend_from_slice(sisa_tipe);
                     pola_baris_lengkap(&gabung_tipe, &sub, env).map_err(|err| {
                         if err == "tambahkan cabang '_'" {
-                            format!("varian '{}::{}' belum tercakup (tambahkan cabang '_')", n, v)
+                            format!(
+                                "varian '{}::{}' belum tercakup (tambahkan cabang '_')",
+                                n, v
+                            )
                         } else {
                             err
                         }
