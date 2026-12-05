@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0-M5 selesai (backend JS lengkap, CI hijau pada 99d0358). M6 (`match`/enum bersarang dan cabang `return` lintas pemeriksa, IR, dan JS) di-push pada sesi ini.
-**Tugas sesi berikutnya: M7 langkah 1 (backend Python `src/py.rs`).**
+M0-M6 selesai (pemeriksa, IR, backend JS, dan kelengkapan `match` bersarang + cabang `return`, CI hijau pada f5f7ab8). M7 langkah 1 (backend Python `src/py.rs`) di-push pada sesi ini.
+**Tugas sesi berikutnya: M7 langkah 2 (backend C `src/c.rs`).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -52,10 +52,11 @@ M0-M5 selesai (backend JS lengkap, CI hijau pada 99d0358). M6 (`match`/enum bers
 - [x] 2026-12-05: M5 langkah 1: `src/js.rs` (`ke_js(&ProgramIr) -> Result<String, Kesalahan>`) menghasilkan JavaScript untuk fungsi tingkat atas, ekspresi, `let`, blok, `if`/`else`, `while`, `for` rentang, penugasan, `return`, panggilan; `Int`/`Float` ke `number`, `/` `Int` ke `Math.trunc`, bayangan `let` di lingkup sama diganti nama. 5 tes baru (3 snapshot, penolakan struct/enum/impl, dan eksekusi `node`); 289 tes lulus (288 unit + 1 integrasi); CI hijau pada 970fac1 (Rust 1.75.0 dan stable).
 - [x] 2026-12-05: M5 langkah 2: `src/js.rs` mendukung `struct` (objek `{ k: v }`), akses medan `a.b`, `enum` (objek bertag `{ tag, data }`), `match` (rantai `if`/`else if`/`else` dengan pola bersarang), dan kesamaan struktural `_lontar_sama` untuk `==`/`!=` pada tipe pengguna. 2 tes baru (snapshot + eksekusi `node`); 290 tes lulus; CI hijau pada 25c3b0f (Rust 1.75.0 dan stable).
 - [x] 2026-12-05: M5 langkah 3: `src/js.rs` mendukung `impl` (metode berpenerima `self` dan fungsi terkait menjadi `_m_<Tipe>_<metode>`). 2 tes baru (snapshot + eksekusi `node`); 291 tes lulus; CI hijau pada 99d0358 (Rust 1.75.0 dan stable). M5 selesai.
+- [x] 2026-12-05: M6: kelengkapan `match` rekursif (`pola_baris_lengkap` untuk `Bool` dan `enum` bersarang di `src/pemeriksa.rs`), penyatuan cabang/lengan yang berakhir dengan `return` (`ekspr_berakhir_return` dan `ir_berakhir_return`), dan tes terintegrasi `node`. 3 tes baru; 294 tes lulus; CI hijau pada f5f7ab8 (Rust 1.75.0 dan stable). M6 selesai.
 ## Berikutnya
-1. **M7 langkah 1: backend Python (`src/py.rs`)** (`ke_py(&ProgramIr) -> Result<String, Kesalahan>`, tes snapshot + eksekusi `python3`).
-2. M7 langkah 2: backend C (`src/c.rs`, `ke_c(&ProgramIr) -> Result<String, Kesalahan>`, tes snapshot + kompilasi `cc`/`gcc`).
-3. M8: CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (`cetak`), contoh program di `contoh/`.
+1. **M7 langkah 2: backend C (`src/c.rs`)** (`ke_c(&ProgramIr) -> Result<String, Kesalahan>`, tes snapshot + kompilasi `cc`).
+2. M8: CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (`cetak`), contoh program di `contoh/`.
+3. Penutupan proyek: verifikasi semua milestone `[x]`, `SPEC.md`/`README.md`/`ROADMAP.md` konsisten, bump versi, CI hijau.
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.

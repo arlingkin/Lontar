@@ -126,6 +126,13 @@ Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan bac
 - Blok, `if`/`else`, dan `match` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (`_t0`, `_t1`, ...), bukan IIFE, agar `return` tetap keluar dari fungsi.
 - Bayangan `let` dalam lingkup yang sama diganti namanya (`x_0`, ...) agar sah di JS; kata kunci tercadang JS diberi awalan `_js_`.
 
+## Backend Python (M7 langkah 1, diimplementasi)
+`src/py.rs`: `ke_py(&ProgramIr) -> Result<String, Kesalahan>` menghasilkan kode Python 3:
+- `Int`/`Float`/`Bool`/`Str`/`Char`/`()` -> `int`/`float`/`bool`/`str`/`None`. Pembagian `Int` memakai `_lontar_bagi` (pembulatan menuju nol).
+- `struct` -> `dict` (`{"x": ...}`), `enum` -> `tuple` bertag `("Varian", ...)`, sehingga `==`/`!=` bekerja secara struktural.
+- `match` -> rantai `if`/`elif`/`else`; `impl` -> `_m_<Tipe>_<metode>(...)`.
+- Bayangan `let` di lingkup mana pun diganti namanya agar tidak menimpa variabel lingkup luar.
+
 ## Verifikasi
 Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.
 

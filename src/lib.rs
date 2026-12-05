@@ -6,6 +6,7 @@ pub mod kesalahan;
 pub mod lexer;
 pub mod parser;
 pub mod pemeriksa;
+pub mod py;
 pub mod tipe;
 
 pub const NAMA: &str = "Lontar";
