@@ -40,7 +40,10 @@ pub fn ke_c(program: &ProgramIr) -> Result<String, Kesalahan> {
     gen.tulis_helper_sama(program);
 
     for f in &program.fungsi {
-        gen.tulis_baris(&format!("{};", gen.prototipe_fungsi(f, &nama_fungsi_c(&f.nama))));
+        gen.tulis_baris(&format!(
+            "{};",
+            gen.prototipe_fungsi(f, &nama_fungsi_c(&f.nama))
+        ));
     }
     for m in &program.metode {
         gen.tulis_baris(&format!(
@@ -166,10 +169,7 @@ impl Generator {
             let mut idx = None;
             for (i, (_, item)) in sisa.iter().enumerate() {
                 let siap = match item {
-                    Item::S(s) => s
-                        .medan
-                        .iter()
-                        .all(|(_, t)| !butuh_definisi(t, &selesai)),
+                    Item::S(s) => s.medan.iter().all(|(_, t)| !butuh_definisi(t, &selesai)),
                     Item::E(e) => e
                         .varian
                         .iter()
@@ -367,7 +367,12 @@ impl Generator {
             } => {
                 let v = self.turunkan_ekspr(nilai)?;
                 let c_nama = self.daftar_nama(nama);
-                self.tulis_baris(&format!("{} {} = {};", tipe_c_nilai(&nilai.tipe), c_nama, v));
+                self.tulis_baris(&format!(
+                    "{} {} = {};",
+                    tipe_c_nilai(&nilai.tipe),
+                    c_nama,
+                    v
+                ));
                 Ok(())
             }
             PernyataanIr::Ekspresi(e) => self.turunkan_pernyataan_ekspr(e),
@@ -782,7 +787,12 @@ impl Generator {
             return Ok(());
         }
         let target = self.sementara();
-        self.tulis_baris(&format!("{} {} = {};", tipe_c_nilai(&nilai.tipe), target, v_nilai));
+        self.tulis_baris(&format!(
+            "{} {} = {};",
+            tipe_c_nilai(&nilai.tipe),
+            target,
+            v_nilai
+        ));
 
         let mut terbuka = false;
         for (i, (pola, badan)) in lengan.iter().enumerate() {
@@ -887,7 +897,11 @@ fn ekspresi_sama_c(t: &Tipe, a: &str, b: &str) -> String {
 fn pola_kondisi(pola: &PolaIr, target: &str) -> Result<Option<String>, Kesalahan> {
     match pola {
         PolaIr::Literal(lit) => match &lit.jenis {
-            JenisIr::Str(s) => Ok(Some(format!("strcmp({}, {}) == 0", target, escape_c_str(s)))),
+            JenisIr::Str(s) => Ok(Some(format!(
+                "strcmp({}, {}) == 0",
+                target,
+                escape_c_str(s)
+            ))),
             JenisIr::Char(c) => Ok(Some(format!("{} == ((uint32_t){})", target, *c as u32))),
             JenisIr::Int(n) => Ok(Some(format!("{} == ((int64_t){})", target, n))),
             JenisIr::Negasi(x) => {
@@ -912,9 +926,7 @@ fn pola_kondisi(pola: &PolaIr, target: &str) -> Result<Option<String>, Kesalahan
         } => {
             let mut bagian = vec![format!("{}.tag == {}_Tag_{}", target, enumerasi, varian)];
             for (i, sp) in sub.iter().enumerate() {
-                if let Some(c) =
-                    pola_kondisi(sp, &format!("{}.data.{}.f{}", target, varian, i))?
-                {
+                if let Some(c) = pola_kondisi(sp, &format!("{}.data.{}.f{}", target, varian, i))? {
                     bagian.push(c);
                 }
             }
@@ -1021,9 +1033,9 @@ fn nama_metode_c(tipe: &str, metode: &str) -> String {
 
 fn nama_aman_c(nama: &str) -> String {
     match nama {
-        "auto" | "break" | "case" | "char" | "const" | "continue" | "default" | "do"
-        | "double" | "else" | "enum" | "extern" | "float" | "for" | "goto" | "if" | "inline"
-        | "int" | "long" | "register" | "restrict" | "return" | "short" | "signed" | "sizeof"
+        "auto" | "break" | "case" | "char" | "const" | "continue" | "default" | "do" | "double"
+        | "else" | "enum" | "extern" | "float" | "for" | "goto" | "if" | "inline" | "int"
+        | "long" | "register" | "restrict" | "return" | "short" | "signed" | "sizeof"
         | "static" | "struct" | "switch" | "typedef" | "union" | "unsigned" | "void"
         | "volatile" | "while" | "_Bool" | "_Complex" | "_Imaginary" | "bool" | "true"
         | "false" | "NULL" | "main" => format!("_c_{}", nama),
