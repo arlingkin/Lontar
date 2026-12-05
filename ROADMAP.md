@@ -13,6 +13,7 @@ M0-M3b selesai (lexer, parser, pemeriksa tipe lengkap untuk fitur saat ini). M4 
 - Posisi pada AST (diputuskan 2026-11-28): `Posisi { baris, kolom }` = token pertama node. `Ekspr` menjadi struct `{ jenis: JenisEkspr, pos }` dengan `PartialEq` yang mengabaikan `pos` (tes AST lama tetap valid). Deklarasi dan nama tipe juga berposisi (`pos` pada `Let`/`Fungsi`/`Param`/`Medan`/`Struktur`/`Varian`/`Enumerasi`/`Impl`; `NamaTipe { nama, pos }`; `Enumerasi.varian` = `Vec<Varian>`), semua `PartialEq` mengabaikan `pos`. Detail di SPEC.md.
 - IR (diputuskan 2026-12-01): tiap node IR membawa `tipe` (`Ir { jenis, tipe }`) dan tanpa posisi, supaya backend tidak menghitung ulang tipe; `turunkan_ekspr` menghitung tipe dengan aturan `src/tipe.rs` dan `Lingkungan`, dan mengandaikan AST sudah lolos pemeriksa. Jenis yang belum dicakup ditolak dengan kesalahan berposisi.
 - Pemeriksa tipe melapor kesalahan pertama saja (`Result<_, Kesalahan>`); pelaporan banyak kesalahan menyusul.
+- Backend JS (diputuskan 2026-12-05): `Int` dan `Float` menjadi `number` JS (presisi bulat aman sampai 2^53 - 1); `/` pada `Int` memakai `Math.trunc(a / b)`; `==`/`!=` menjadi `===`/`!==`; `Str`/`Char` menjadi string JS; `()` menjadi `undefined`; blok/`if`/`match` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (bukan IIFE, agar `return` tetap keluar dari fungsi).
 ## Selesai
 - [x] 2026-11-24: Membuat SPEC.md awal dan roadmap proyek.
 - [x] 2026-11-25: M0 kode: `Cargo.toml`, `src/lib.rs` (`salam()`), `src/main.rs`, `tests/dasar.rs`, `.gitignore`.

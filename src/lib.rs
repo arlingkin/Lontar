@@ -1,6 +1,7 @@
 //! Inti kompiler Lontar. Tahap lexer, parser, dst. ditambahkan bertahap.
 
 pub mod ir;
+pub mod js;
 pub mod kesalahan;
 pub mod lexer;
 pub mod parser;

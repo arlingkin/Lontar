@@ -112,7 +112,16 @@ Sumber -> lexer -> parser dan AST -> pemeriksa tipe -> IR sederhana -> backend.
 Jenis lain (callee selain nama, `a.f`, atau `T::f`; `T::f` tanpa fungsi terkait itu; rentang di luar `for`) ditolak: `ekspresi ini belum dapat diturunkan ke IR` di posisi ekspresi. Keputusan: IR membawa tipe tiap ekspresi (backend tidak menghitung ulang).
 
 ## Tahapan backend
-Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan kandidat pertama; backend lain ditambahkan berdasarkan kebutuhan dan tes.
+Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan backend pertama; backend lain ditambahkan berdasarkan kebutuhan dan tes.
+
+## Backend JavaScript (M5 langkah 1, diimplementasi)
+`src/js.rs`: `ke_js(&ProgramIr) -> Result<String, Kesalahan>` menghasilkan kode JavaScript:
+- `Int` dan `Float` dipetakan ke `number` JS (presisi bulat aman sampai `2^53 - 1`); `/` pada `Int` memakai `Math.trunc(a / b)`.
+- `Bool` -> `boolean`, `Str`/`Char` -> `string` JS, `()` -> `undefined`.
+- `==`/`!=` dipetakan ke `===`/`!==`; operator lain mengikuti JS.
+- Blok dan `if`/`else` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (`_t0`, `_t1`, ...), bukan IIFE, agar `return` tetap keluar dari fungsi.
+- Bayangan `let` dalam lingkup yang sama diganti namanya (`x_0`, ...) agar sah di JS; kata kunci tercadang JS diberi awalan `_js_`.
+- Langkah 1 mendukung fungsi tingkat atas, ekspresi dasar, `let`, blok, `if`/`else`, `while`, `for` pada rentang, penugasan, `return`, dan panggilan fungsi; `struct`, `enum`, `match`, dan `impl` ditolak hingga langkah 2-3.
 
 ## Verifikasi
 Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.
