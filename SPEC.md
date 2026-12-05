@@ -114,14 +114,17 @@ Jenis lain (callee selain nama, `a.f`, atau `T::f`; `T::f` tanpa fungsi terkait 
 ## Tahapan backend
 Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan backend pertama; backend lain ditambahkan berdasarkan kebutuhan dan tes.
 
-## Backend JavaScript (M5 langkah 1, diimplementasi)
+## Backend JavaScript (M5 langkah 1-2, diimplementasi)
 `src/js.rs`: `ke_js(&ProgramIr) -> Result<String, Kesalahan>` menghasilkan kode JavaScript:
 - `Int` dan `Float` dipetakan ke `number` JS (presisi bulat aman sampai `2^53 - 1`); `/` pada `Int` memakai `Math.trunc(a / b)`.
 - `Bool` -> `boolean`, `Str`/`Char` -> `string` JS, `()` -> `undefined`.
-- `==`/`!=` dipetakan ke `===`/`!==`; operator lain mengikuti JS.
-- Blok dan `if`/`else` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (`_t0`, `_t1`, ...), bukan IIFE, agar `return` tetap keluar dari fungsi.
+- `==`/`!=` dipetakan ke `===`/`!==`; untuk tipe pengguna (`Tipe::Nama`), dipetakan ke helper struktural `_lontar_sama(a, b)` (hanya disertakan bila dipakai).
+- `struct` dipetakan ke objek polos `{ medan: nilai, ... }`; akses `a.b` menjadi `a.b`.
+- `enum` dipetakan ke objek bertag `{ tag: "Varian", data: [...] }`.
+- `match` dipetakan ke rantai `if`/`else if`/`else` dengan pengikatan variabel pola (`let v = _t.data[0];`) dan dukungan pola bersarang.
+- Blok, `if`/`else`, dan `match` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (`_t0`, `_t1`, ...), bukan IIFE, agar `return` tetap keluar dari fungsi.
 - Bayangan `let` dalam lingkup yang sama diganti namanya (`x_0`, ...) agar sah di JS; kata kunci tercadang JS diberi awalan `_js_`.
-- Langkah 1 mendukung fungsi tingkat atas, ekspresi dasar, `let`, blok, `if`/`else`, `while`, `for` pada rentang, penugasan, `return`, dan panggilan fungsi; `struct`, `enum`, `match`, dan `impl` ditolak hingga langkah 2-3.
+- `impl`/metode ditolak hingga langkah 3.
 
 ## Verifikasi
 Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.

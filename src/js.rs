@@ -1,9 +1,9 @@
-//! Backend JavaScript (M5 langkah 1): menurunkan `ProgramIr` menjadi kode JavaScript.
-//! Saat ini mendukung ekspresi dasar, fungsi tingkat atas, `let`, blok, `if`/`else`, `while`,
-//! `for` pada rentang, penugasan, `return`, dan panggilan fungsi. `struct`, `enum`, `match`,
-//! dan metode ditolak dengan kesalahan jelas (menyusul di langkah 2-3).
+//! Backend JavaScript (M5 langkah 1-2): menurunkan `ProgramIr` menjadi kode JavaScript.
+//! Mendukung ekspresi dasar, fungsi tingkat atas, `let`, blok, `if`/`else`, `while`,
+//! `for` pada rentang, penugasan, `return`, panggilan fungsi, `struct` (objek), `enum` (objek
+//! bertag), dan `match`. `impl`/metode ditolak dengan kesalahan jelas (menyusul di langkah 3).
 
-use crate::ir::{FungsiIr, Ir, JenisIr, PernyataanIr, ProgramIr};
+use crate::ir::{FungsiIr, Ir, JenisIr, PernyataanIr, PolaIr, ProgramIr};
 use crate::kesalahan::Kesalahan;
 use crate::parser::Op;
 use crate::tipe::Tipe;
@@ -13,14 +13,22 @@ fn galat(pesan: impl Into<String>) -> Kesalahan {
     Kesalahan::baru(pesan, 0, 0)
 }
 
+const HELPER_SAMA: &str = "\
+function _lontar_sama(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== \"object\" || typeof b !== \"object\") return false;
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (const k of ka) {
+        if (!Object.prototype.hasOwnProperty.call(b, k) || !_lontar_sama(a[k], b[k])) return false;
+    }
+    return true;
+}
+";
+
 /// Menghasilkan kode JavaScript dari `ProgramIr`.
 pub fn ke_js(program: &ProgramIr) -> Result<String, Kesalahan> {
-    if !program.struktur.is_empty() {
-        return Err(galat("backend JS belum mendukung deklarasi struct"));
-    }
-    if !program.enumerasi.is_empty() {
-        return Err(galat("backend JS belum mendukung deklarasi enum"));
-    }
     if !program.metode.is_empty() {
         return Err(galat("backend JS belum mendukung impl/metode"));
     }
@@ -32,7 +40,15 @@ pub fn ke_js(program: &ProgramIr) -> Result<String, Kesalahan> {
         }
         gen.turunkan_fungsi(f)?;
     }
-    Ok(gen.keluaran)
+    if gen.pakai_sama {
+        if gen.keluaran.is_empty() {
+            Ok(HELPER_SAMA.to_string())
+        } else {
+            Ok(format!("{}\n{}", HELPER_SAMA, gen.keluaran))
+        }
+    } else {
+        Ok(gen.keluaran)
+    }
 }
 
 struct Generator {
@@ -40,6 +56,7 @@ struct Generator {
     indent: usize,
     hitung_sementara: usize,
     lingkup: Vec<HashMap<String, String>>,
+    pakai_sama: bool,
 }
 
 impl Generator {
@@ -49,6 +66,7 @@ impl Generator {
             indent: 0,
             hitung_sementara: 0,
             lingkup: Vec::new(),
+            pakai_sama: false,
         }
     }
 
@@ -202,6 +220,7 @@ impl Generator {
                 Ok(())
             }
             JenisIr::Balik(opt) => self.turunkan_balik(opt.as_deref()),
+            JenisIr::Cocok { nilai, lengan } => self.turunkan_cocok(nilai, lengan, None),
             _ => {
                 let e = self.turunkan_ekspr(ir)?;
                 if !is_literal_tak_berefek(&ir.jenis) {
@@ -421,6 +440,14 @@ impl Generator {
                 let ka = self.turunkan_ekspr(kanan)?;
                 if *op == Op::Bagi && kiri.tipe == Tipe::Int {
                     Ok(format!("Math.trunc({} / {})", k, ka))
+                } else if matches!(op, Op::Sama | Op::BedaDari) && matches!(kiri.tipe, Tipe::Nama(_))
+                {
+                    self.pakai_sama = true;
+                    if *op == Op::Sama {
+                        Ok(format!("_lontar_sama({}, {})", k, ka))
+                    } else {
+                        Ok(format!("(!_lontar_sama({}, {}))", k, ka))
+                    }
                 } else {
                     Ok(format!("({} {} {})", k, op_js(*op), ka))
                 }
@@ -505,12 +532,154 @@ impl Generator {
                 }
                 Ok(format!("{}({})", nama_aman_js(fungsi), args.join(", ")))
             }
-            JenisIr::LiteralStruct { .. }
-            | JenisIr::Medan { .. }
-            | JenisIr::Varian { .. }
-            | JenisIr::PanggilMetode { .. }
-            | JenisIr::Cocok { .. } => Err(galat("ekspresi ini belum didukung di backend JS")),
+            JenisIr::LiteralStruct { nama: _, medan } => {
+                let mut pasangan = Vec::with_capacity(medan.len());
+                for (k, v) in medan {
+                    let vj = self.turunkan_ekspr(v)?;
+                    pasangan.push(format!("{}: {}", k, vj));
+                }
+                Ok(format!("({{ {} }})", pasangan.join(", ")))
+            }
+            JenisIr::Medan { objek, nama } => {
+                let obj = self.turunkan_ekspr(objek)?;
+                Ok(format!("{}.{}", obj, nama))
+            }
+            JenisIr::Varian {
+                enumerasi: _,
+                varian,
+                arg,
+            } => {
+                let mut args = Vec::with_capacity(arg.len());
+                for a in arg {
+                    args.push(self.turunkan_ekspr(a)?);
+                }
+                Ok(format!(
+                    "({{ tag: {}, data: [{}] }})",
+                    escape_js_str(varian),
+                    args.join(", ")
+                ))
+            }
+            JenisIr::Cocok { nilai, lengan } => {
+                if ir.tipe == Tipe::Unit {
+                    self.turunkan_cocok(nilai, lengan, None)?;
+                    Ok("undefined".to_string())
+                } else {
+                    let tmp = self.sementara();
+                    self.tulis_baris(&format!("let {};", tmp));
+                    self.turunkan_cocok(nilai, lengan, Some(&tmp))?;
+                    Ok(tmp)
+                }
+            }
+            JenisIr::PanggilMetode { .. } => {
+                Err(galat("panggilan metode belum didukung di backend JS"))
+            }
         }
+    }
+
+    fn turunkan_cocok(
+        &mut self,
+        nilai: &Ir,
+        lengan: &[(PolaIr, Ir)],
+        sasaran: Option<&str>,
+    ) -> Result<(), Kesalahan> {
+        let v_nilai = self.turunkan_ekspr(nilai)?;
+        if lengan.is_empty() {
+            if !is_literal_tak_berefek(&nilai.jenis) {
+                self.tulis_baris(&format!("{};", v_nilai));
+            }
+            return Ok(());
+        }
+        let target = self.sementara();
+        self.tulis_baris(&format!("const {} = {};", target, v_nilai));
+
+        let mut terbuka = false;
+        for (i, (pola, badan)) in lengan.iter().enumerate() {
+            let cond = pola_kondisi(pola, &target)?;
+            let terakhir = match (&cond, i) {
+                (Some(c), 0) => {
+                    self.tulis_baris(&format!("if ({}) {{", c));
+                    terbuka = true;
+                    false
+                }
+                (Some(c), _) => {
+                    self.tulis_baris(&format!("}} else if ({}) {{", c));
+                    false
+                }
+                (None, 0) => {
+                    self.tulis_baris("{");
+                    terbuka = true;
+                    true
+                }
+                (None, _) => {
+                    self.tulis_baris("} else {");
+                    true
+                }
+            };
+            self.indent += 1;
+            self.buka_lingkup();
+            self.pola_ikat(pola, &target);
+            self.turunkan_blok_isi(badan, sasaran)?;
+            self.tutup_lingkup();
+            self.indent -= 1;
+            if terakhir {
+                break;
+            }
+        }
+        if terbuka {
+            self.tulis_baris("}");
+        }
+        Ok(())
+    }
+
+    fn pola_ikat(&mut self, pola: &PolaIr, target: &str) {
+        match pola {
+            PolaIr::Ikat(nama) => {
+                let js_nama = self.daftar_nama(nama);
+                self.tulis_baris(&format!("let {} = {};", js_nama, target));
+            }
+            PolaIr::Varian { sub, .. } => {
+                for (i, sp) in sub.iter().enumerate() {
+                    self.pola_ikat(sp, &format!("{}.data[{}]", target, i));
+                }
+            }
+            PolaIr::Literal(_) | PolaIr::Bebas => {}
+        }
+    }
+}
+
+fn pola_kondisi(pola: &PolaIr, target: &str) -> Result<Option<String>, Kesalahan> {
+    match pola {
+        PolaIr::Literal(lit) => {
+            let lit_js = literal_pola_js(lit)?;
+            Ok(Some(format!("{} === {}", target, lit_js)))
+        }
+        PolaIr::Bebas | PolaIr::Ikat(_) => Ok(None),
+        PolaIr::Varian { varian, sub, .. } => {
+            let mut bagian = vec![format!("{}.tag === {}", target, escape_js_str(varian))];
+            for (i, sp) in sub.iter().enumerate() {
+                if let Some(c) = pola_kondisi(sp, &format!("{}.data[{}]", target, i))? {
+                    bagian.push(c);
+                }
+            }
+            Ok(Some(bagian.join(" && ")))
+        }
+    }
+}
+
+fn literal_pola_js(lit: &Ir) -> Result<String, Kesalahan> {
+    match &lit.jenis {
+        JenisIr::Int(n) => Ok(n.to_string()),
+        JenisIr::Negasi(x) => {
+            if let JenisIr::Int(n) = x.jenis {
+                Ok(format!("(-{})", n))
+            } else {
+                Err(galat("pola literal tidak valid di backend JS"))
+            }
+        }
+        JenisIr::Bool(b) => Ok(if *b { "true" } else { "false" }.to_string()),
+        JenisIr::Str(s) => Ok(escape_js_str(s)),
+        JenisIr::Char(c) => Ok(escape_js_str(&c.to_string())),
+        _ => Err(galat("pola literal tidak valid di backend JS")),
     }
 }
 
@@ -539,10 +708,15 @@ fn butuh_pernyataan(ir: &Ir) -> bool {
         | JenisIr::Selama { .. }
         | JenisIr::Untuk { .. }
         | JenisIr::Tugas { .. }
-        | JenisIr::Balik(_) => true,
+        | JenisIr::Balik(_)
+        | JenisIr::Cocok { .. } => true,
         JenisIr::Negasi(x) | JenisIr::Tidak(x) => butuh_pernyataan(x),
         JenisIr::Biner { kiri, kanan, .. } => butuh_pernyataan(kiri) || butuh_pernyataan(kanan),
-        JenisIr::Panggil { arg, .. } => arg.iter().any(butuh_pernyataan),
+        JenisIr::Panggil { arg, .. } | JenisIr::Varian { arg, .. } => {
+            arg.iter().any(butuh_pernyataan)
+        }
+        JenisIr::LiteralStruct { medan, .. } => medan.iter().any(|(_, v)| butuh_pernyataan(v)),
+        JenisIr::Medan { objek, .. } => butuh_pernyataan(objek),
         _ => false,
     }
 }
@@ -717,15 +891,101 @@ function cari(n) {
     }
 
     #[test]
-    fn tolak_struct_enum_impl() {
-        let s1 = "struct P { x: i32 }\nfn main() {}";
-        assert!(kompilasi_ke_js(s1).is_err());
+    fn tolak_impl_metode() {
+        let s = "struct P { x: i32 }\nimpl P { fn f(self) -> i32 { self.x } }";
+        assert!(kompilasi_ke_js(s).is_err());
+    }
 
-        let s2 = "enum E { A }\nfn main() {}";
-        assert!(kompilasi_ke_js(s2).is_err());
+    #[test]
+    fn snapshot_struct_enum_match() {
+        let sumber = "\
+struct Titik { x: i32, y: i32 }
+enum Hasil { Kosong, Nilai(i32) }
 
-        let s3 = "struct P { x: i32 }\nimpl P { fn f(self) -> i32 { self.x } }";
-        assert!(kompilasi_ke_js(s3).is_err());
+fn jumlah(t: Titik) -> i32 {
+    t.x + t.y
+}
+
+fn buka(h: Hasil) -> i32 {
+    match h {
+        Hasil::Kosong => 0,
+        Hasil::Nilai(v) => v,
+    }
+}";
+        let js = kompilasi_ke_js(sumber).unwrap();
+        let harapan = "\
+function jumlah(t) {
+    return (t.x + t.y);
+}
+
+function buka(h) {
+    let _t0;
+    const _t1 = h;
+    if (_t1.tag === \"Kosong\") {
+        _t0 = 0;
+    } else if (_t1.tag === \"Nilai\") {
+        let v = _t1.data[0];
+        _t0 = v;
+    }
+    return _t0;
+}
+";
+        assert_eq!(js, harapan);
+    }
+
+    #[test]
+    fn jalankan_struct_enum_match_dengan_node() {
+        let sumber = "\
+struct Titik { x: i32, y: i32 }
+enum Bentuk {
+    Titik,
+    Lingkaran(i32),
+    Persegi(Titik, i32),
+}
+
+fn luas_kasar(b: Bentuk) -> i32 {
+    match b {
+        Bentuk::Titik => 0,
+        Bentuk::Lingkaran(r) => r * r * 3,
+        Bentuk::Persegi(t, s) => t.x + t.y + s * s,
+    }
+}
+
+fn klasifikasi(n: i32) -> i32 {
+    match n {
+        -1 => 10,
+        0 => 20,
+        lain => lain + 1,
+    }
+}
+
+fn main() -> i32 {
+    let t = Titik { x: 2, y: 3 }
+    let t2 = Titik { x: 2, y: 3 }
+    let sama = if t == t2 { 1 } else { 0 }
+    let a = luas_kasar(Bentuk::Lingkaran(4))
+    let b = luas_kasar(Bentuk::Persegi(t, 5))
+    let c = klasifikasi(-1) + klasifikasi(5)
+    sama + a + b + c
+}";
+        let js = kompilasi_ke_js(sumber).unwrap();
+        let skrip = format!("{}\nconsole.log(main());", js);
+        let hasil = match Command::new("node").arg("-e").arg(&skrip).output() {
+            Ok(out) => out,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("tes jalankan_struct_enum_match_dengan_node dilewati: 'node' tidak ditemukan");
+                return;
+            }
+            Err(e) => panic!("gagal menjalankan node: {}", e),
+        };
+        assert!(
+            hasil.status.success(),
+            "node gagal: {}",
+            String::from_utf8_lossy(&hasil.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&hasil.stdout);
+        // sama=1, a=48, b=2+3+25=30, c=10+6=16 -> 95
+        assert_eq!(stdout.trim(), "95");
     }
 
     #[test]
