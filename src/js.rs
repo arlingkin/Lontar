@@ -3,7 +3,7 @@
 //! `for` pada rentang, penugasan, `return`, panggilan fungsi, `struct` (objek), `enum` (objek
 //! bertag), `match`, serta `impl` (metode berpenerima `self` dan fungsi terkait).
 
-use crate::ir::{FungsiIr, Ir, JenisIr, PernyataanIr, PolaIr, ProgramIr};
+use crate::ir::{ir_berakhir_return, FungsiIr, Ir, JenisIr, PernyataanIr, PolaIr, ProgramIr};
 use crate::kesalahan::Kesalahan;
 use crate::parser::Op;
 use crate::tipe::Tipe;
@@ -244,7 +244,7 @@ impl Generator {
                 }
                 if let Some(n) = nilai {
                     if let Some(s) = sasaran {
-                        if matches!(n.jenis, JenisIr::Balik(_)) {
+                        if ir_berakhir_return(n) {
                             self.turunkan_pernyataan_ekspr(n)?;
                         } else {
                             let v = self.turunkan_ekspr(n)?;
@@ -257,8 +257,12 @@ impl Generator {
             }
             _ => {
                 if let Some(s) = sasaran {
-                    let v = self.turunkan_ekspr(ir)?;
-                    self.tulis_baris(&format!("{} = {};", s, v));
+                    if ir_berakhir_return(ir) {
+                        self.turunkan_pernyataan_ekspr(ir)?;
+                    } else {
+                        let v = self.turunkan_ekspr(ir)?;
+                        self.tulis_baris(&format!("{} = {};", s, v));
+                    }
                 } else {
                     self.turunkan_pernyataan_ekspr(ir)?;
                 }
@@ -1137,5 +1141,46 @@ fn main() -> i32 {
         let stdout = String::from_utf8_lossy(&hasil.stdout);
         // faktorial(5)=120, jumlah_rentang(1,5)=1+2+3+4=10, bayangan(3)=8, 7/2=3 -> 141
         assert_eq!(stdout.trim(), "141");
+    }
+
+    #[test]
+    fn jalankan_match_bersarang_dan_return_dengan_node() {
+        let sumber = "\
+enum B { X, Y }
+enum A { K(B), Kosong }
+
+fn nilai_a(a: A) -> i32 {
+    let hasil = match a {
+        A::K(B::X) => 10,
+        A::K(B::Y) => return 99,
+        A::Kosong => 5,
+    }
+    hasil + 1
+}
+
+fn main() -> i32 {
+    let x = if false { return 0 } else { 3 }
+    nilai_a(A::K(B::X)) + nilai_a(A::K(B::Y)) + nilai_a(A::Kosong) + x
+}";
+        let js = kompilasi_ke_js(sumber).unwrap();
+        let skrip = format!("{}\nconsole.log(main());", js);
+        let hasil = match Command::new("node").arg("-e").arg(&skrip).output() {
+            Ok(out) => out,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!(
+                    "tes jalankan_match_bersarang_dan_return_dengan_node dilewati: 'node' tidak ditemukan"
+                );
+                return;
+            }
+            Err(e) => panic!("gagal menjalankan node: {}", e),
+        };
+        assert!(
+            hasil.status.success(),
+            "node gagal: {}",
+            String::from_utf8_lossy(&hasil.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&hasil.stdout);
+        // 11 + 99 + 6 + 3 = 119
+        assert_eq!(stdout.trim(), "119");
     }
 }

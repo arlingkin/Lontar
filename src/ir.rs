@@ -219,14 +219,20 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
             let (lainnya, tipe) = match lainnya {
                 Some(l) => {
                     let l = turunkan_ekspr(l, env)?;
-                    if l.tipe != maka.tipe {
+                    let t = if ir_berakhir_return(&maka) {
+                        l.tipe.clone()
+                    } else if ir_berakhir_return(&l) {
+                        maka.tipe.clone()
+                    } else if l.tipe != maka.tipe {
                         let pesan = format!(
                             "cabang else bertipe {} tidak cocok dengan cabang if bertipe {}",
                             l.tipe, maka.tipe
                         );
                         return Err(galat(e.pos, pesan));
-                    }
-                    (Some(Box::new(l)), maka.tipe.clone())
+                    } else {
+                        maka.tipe.clone()
+                    };
+                    (Some(Box::new(l)), t)
                 }
                 None => (None, Tipe::Unit),
             };
@@ -425,16 +431,18 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
                 let r = turunkan_lengan(c, &nilai.tipe, env);
                 env.keluar();
                 let (pola, badan) = r?;
-                match &tipe_lengan {
-                    None => tipe_lengan = Some(badan.tipe.clone()),
-                    Some(t) if *t != badan.tipe => {
-                        let pesan = format!(
-                            "cabang match bertipe {} tidak cocok dengan cabang pertama bertipe {}",
-                            badan.tipe, t
-                        );
-                        return Err(galat(c.badan.pos, pesan));
+                if !ir_berakhir_return(&badan) {
+                    match &tipe_lengan {
+                        None => tipe_lengan = Some(badan.tipe.clone()),
+                        Some(t) if *t != badan.tipe => {
+                            let pesan = format!(
+                                "cabang match bertipe {} tidak cocok dengan cabang pertama bertipe {}",
+                                badan.tipe, t
+                            );
+                            return Err(galat(c.badan.pos, pesan));
+                        }
+                        Some(_) => {}
                     }
-                    Some(_) => {}
                 }
                 hasil.push((pola, badan));
             }
@@ -448,6 +456,30 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
         _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
     };
     Ok(Ir { jenis, tipe })
+}
+
+/// Apakah ekspresi IR pasti berakhir dengan `return`.
+pub(crate) fn ir_berakhir_return(ir: &Ir) -> bool {
+    match &ir.jenis {
+        JenisIr::Balik(_) => true,
+        JenisIr::Blok {
+            pernyataan,
+            nilai,
+        } => match (nilai.as_deref(), pernyataan.last()) {
+            (Some(n), _) => ir_berakhir_return(n),
+            (None, Some(PernyataanIr::Ekspresi(e))) => ir_berakhir_return(e),
+            _ => false,
+        },
+        JenisIr::Jika {
+            maka,
+            lainnya: Some(l),
+            ..
+        } => ir_berakhir_return(maka) && ir_berakhir_return(l),
+        JenisIr::Cocok { lengan, .. } => {
+            !lengan.is_empty() && lengan.iter().all(|(_, b)| ir_berakhir_return(b))
+        }
+        _ => false,
+    }
 }
 
 /// Tipe data varian `tipe::nama`; kesalahan bila `tipe` bukan `enum` atau tanpa varian itu.

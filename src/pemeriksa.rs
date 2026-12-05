@@ -227,6 +227,9 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
                 let r = periksa_lengan(c, &t, env);
                 env.keluar();
                 let tb = r?;
+                if ekspr_berakhir_return(&c.badan) {
+                    continue;
+                }
                 match &hasil {
                     None => hasil = Some(tb),
                     Some(h) if *h != tb => {
@@ -272,6 +275,12 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
             match lainnya {
                 Some(l) => {
                     let tipe_lain = periksa_ekspr(l, env)?;
+                    if berakhir_dengan_return(maka) {
+                        return Ok(tipe_lain);
+                    }
+                    if ekspr_berakhir_return(l) {
+                        return Ok(tipe_maka);
+                    }
                     if tipe_lain != tipe_maka {
                         return Err(galat(
                             l.pos,
@@ -284,7 +293,7 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
                     Ok(tipe_maka)
                 }
                 None => {
-                    if tipe_maka != Tipe::Unit {
+                    if tipe_maka != Tipe::Unit && !berakhir_dengan_return(maka) {
                         return Err(galat(
                             e.pos,
                             format!("if tanpa else harus bertipe (), bukan {}", tipe_maka),
@@ -604,36 +613,102 @@ fn periksa_lengkap(
     lengan: &[Lengan],
     env: &Lingkungan,
 ) -> Result<(), Kesalahan> {
-    let sembarang = |p: &Pola| matches!(p.jenis, JenisPola::Semua | JenisPola::Nama(_));
-    if lengan.iter().any(|c| sembarang(&c.pola)) {
-        return Ok(());
+    let baris: Vec<Vec<Option<&Pola>>> = lengan.iter().map(|c| vec![Some(&c.pola)]).collect();
+    pola_baris_lengkap(std::slice::from_ref(t), &baris, env)
+        .map_err(|hilang| galat(pos, format!("match tidak lengkap: {}", hilang)))
+}
+
+fn pola_sembarang(p: Option<&Pola>) -> bool {
+    match p {
+        None => true,
+        Some(pola) => matches!(pola.jenis, JenisPola::Semua | JenisPola::Nama(_)),
     }
-    let tak_lengkap = |hilang: String| galat(pos, format!("match tidak lengkap: {}", hilang));
-    let tambah_semua = "tambahkan cabang '_'".to_string();
-    let hilang = match t {
-        Tipe::Bool => [true, false]
-            .into_iter()
-            .find(|b| !lengan.iter().any(|c| c.pola.jenis == JenisPola::Bool(*b)))
-            .map(|b| format!("nilai '{}' belum tercakup", b)),
-        Tipe::Nama(n) => match env.cari_enum(n) {
-            Some(varian) => varian
-                .into_iter()
-                .map(|(v, _)| v)
-                .find(|v| {
-                    !lengan.iter().any(|c| {
-                        matches!(&c.pola.jenis,
-                            JenisPola::Varian { nama: varian, isi, .. }
-                                if varian == v && isi.iter().all(|p| sembarang(p)))
+}
+
+fn pola_baris_lengkap(
+    tipe_list: &[Tipe],
+    baris: &[Vec<Option<&Pola>>],
+    env: &Lingkungan,
+) -> Result<(), String> {
+    if tipe_list.is_empty() {
+        return if baris.is_empty() {
+            Err("tambahkan cabang '_'".to_string())
+        } else {
+            Ok(())
+        };
+    }
+    let t0 = &tipe_list[0];
+    let sisa_tipe = &tipe_list[1..];
+    match t0 {
+        Tipe::Bool => {
+            for b in [true, false] {
+                let sub: Vec<Vec<Option<&Pola>>> = baris
+                    .iter()
+                    .filter(|r| {
+                        pola_sembarang(r[0])
+                            || matches!(r[0], Some(p) if p.jenis == JenisPola::Bool(b))
                     })
-                })
-                .map(|v| format!("varian '{}::{}' belum tercakup", n, v)),
-            None => Some(tambah_semua),
+                    .map(|r| r[1..].to_vec())
+                    .collect();
+                if sub.is_empty() {
+                    return Err(format!("nilai '{}' belum tercakup", b));
+                }
+                pola_baris_lengkap(sisa_tipe, &sub, env)?;
+            }
+            Ok(())
+        }
+        Tipe::Nama(n) => match env.cari_enum(n) {
+            Some(varian) => {
+                for (v, data_types) in varian {
+                    let mut sub = Vec::new();
+                    for r in baris {
+                        if pola_sembarang(r[0]) {
+                            let mut baru = vec![None; data_types.len()];
+                            baru.extend_from_slice(&r[1..]);
+                            sub.push(baru);
+                        } else if let Some(p) = r[0] {
+                            if let JenisPola::Varian { nama, isi, .. } = &p.jenis {
+                                if nama == &v {
+                                    let mut baru: Vec<Option<&Pola>> =
+                                        isi.iter().map(Some).collect();
+                                    baru.extend_from_slice(&r[1..]);
+                                    sub.push(baru);
+                                }
+                            }
+                        }
+                    }
+                    if sub.is_empty() {
+                        return Err(format!("varian '{}::{}' belum tercakup", n, v));
+                    }
+                    let mut gabung_tipe = data_types;
+                    gabung_tipe.extend_from_slice(sisa_tipe);
+                    pola_baris_lengkap(&gabung_tipe, &sub, env)?;
+                }
+                Ok(())
+            }
+            None => {
+                let sub: Vec<Vec<Option<&Pola>>> = baris
+                    .iter()
+                    .filter(|r| pola_sembarang(r[0]))
+                    .map(|r| r[1..].to_vec())
+                    .collect();
+                if sub.is_empty() {
+                    return Err("tambahkan cabang '_'".to_string());
+                }
+                pola_baris_lengkap(sisa_tipe, &sub, env)
+            }
         },
-        _ => Some(tambah_semua),
-    };
-    match hilang {
-        Some(h) => Err(tak_lengkap(h)),
-        None => Ok(()),
+        _ => {
+            let sub: Vec<Vec<Option<&Pola>>> = baris
+                .iter()
+                .filter(|r| pola_sembarang(r[0]))
+                .map(|r| r[1..].to_vec())
+                .collect();
+            if sub.is_empty() {
+                return Err("tambahkan cabang '_'".to_string());
+            }
+            pola_baris_lengkap(sisa_tipe, &sub, env)
+        }
     }
 }
 
@@ -688,12 +763,27 @@ fn tanda_tangan(f: &Fungsi, env: &Lingkungan) -> Result<TandaTangan, Kesalahan> 
     Ok((param, balik))
 }
 
+fn ekspr_berakhir_return(e: &Ekspr) -> bool {
+    match &e.jenis {
+        JenisEkspr::Balik(_) => true,
+        JenisEkspr::Blok(b) => berakhir_dengan_return(b),
+        JenisEkspr::Jika {
+            maka,
+            lainnya: Some(l),
+            ..
+        } => berakhir_dengan_return(maka) && ekspr_berakhir_return(l),
+        JenisEkspr::Cocok { lengan, .. } => {
+            !lengan.is_empty() && lengan.iter().all(|c| ekspr_berakhir_return(&c.badan))
+        }
+        _ => false,
+    }
+}
+
 /// Blok berakhir dengan `return` (sementara menggantikan tipe never).
 fn berakhir_dengan_return(b: &Blok) -> bool {
-    let balik = |e: &Ekspr| matches!(e.jenis, JenisEkspr::Balik(_));
     match (&b.nilai, b.pernyataan.last()) {
-        (Some(e), _) => balik(e),
-        (None, Some(Pernyataan::Ekspresi(e))) => balik(e),
+        (Some(e), _) => ekspr_berakhir_return(e),
+        (None, Some(Pernyataan::Ekspresi(e))) => ekspr_berakhir_return(e),
         _ => false,
     }
 }
@@ -1911,5 +2001,36 @@ mod tests {
         assert!(periksa_prog(src).is_ok(), "{:?}", periksa_prog(src));
         let (pesan, _, _) = galat_prog("fn g() { i32::baru() }");
         assert_eq!(pesan, "tipe 'i32' tidak punya fungsi terkait 'baru'");
+    }
+
+    #[test]
+    fn match_kelengkapan_bersarang_dan_return_di_cabang() {
+        let src = "\
+enum B { X, Y }
+enum A { K(B), Kosong }
+fn f(a: A) -> i32 {
+    match a {
+        A::K(B::X) => 1,
+        A::K(B::Y) => return 2,
+        A::Kosong => 3,
+    }
+}
+fn g(c: bool) -> i32 {
+    let x: i32 = if c { return 0 } else { 5 }
+    x
+}";
+        assert!(periksa_prog(src).is_ok(), "{:?}", periksa_prog(src));
+
+        let tak_lengkap = "\
+enum B { X, Y }
+enum A { K(B), Kosong }
+fn f(a: A) -> i32 {
+    match a {
+        A::K(B::X) => 1,
+        A::Kosong => 3,
+    }
+}";
+        let (pesan, _, _) = galat_prog(tak_lengkap);
+        assert!(pesan.contains("B::Y"), "{}", pesan);
     }
 }
