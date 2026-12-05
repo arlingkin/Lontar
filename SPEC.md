@@ -133,6 +133,13 @@ Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan bac
 - `match` -> rantai `if`/`elif`/`else`; `impl` -> `_m_<Tipe>_<metode>(...)`.
 - Bayangan `let` di lingkup mana pun diganti namanya agar tidak menimpa variabel lingkup luar.
 
+## Backend C (M7 langkah 2, diimplementasi)
+`src/c.rs`: `ke_c(&ProgramIr) -> Result<String, Kesalahan>` menghasilkan kode C99:
+- `Int`/`Float`/`Bool`/`str`/`char`/`()` -> `int64_t`/`double`/`bool`/`const char*`/`uint32_t`/`LontarUnit` (tipe balik `void`).
+- `struct` -> `typedef struct`; `enum` -> tagged union `{ <Enum>_Tag tag; union { ... } data; }` dengan pengurutan topologi agar tipe pengguna terdefinisi sebelum dipakai.
+- `==`/`!=` pada `str` memakai `strcmp`, dan pada `struct`/`enum` memakai `_lontar_eq_<Nama>`.
+- `fn main` diturunkan sebagai `lontar_main`, sedangkan `impl` menjadi `_m_<Tipe>_<metode>(...)`.
+
 ## Verifikasi
 Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.
 
