@@ -831,7 +831,9 @@ fn main() -> i32 {
         let hasil = match Command::new("python3").arg("-c").arg(&skrip).output() {
             Ok(out) => out,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!("tes jalankan_lengkap_dengan_python3 dilewati: 'python3' tidak ditemukan");
+                eprintln!(
+                    "tes jalankan_lengkap_dengan_python3 dilewati: 'python3' tidak ditemukan"
+                );
                 return;
             }
             Err(e) => panic!("gagal menjalankan python3: {}", e),
