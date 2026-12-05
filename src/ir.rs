@@ -462,10 +462,7 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
 pub(crate) fn ir_berakhir_return(ir: &Ir) -> bool {
     match &ir.jenis {
         JenisIr::Balik(_) => true,
-        JenisIr::Blok {
-            pernyataan,
-            nilai,
-        } => match (nilai.as_deref(), pernyataan.last()) {
+        JenisIr::Blok { pernyataan, nilai } => match (nilai.as_deref(), pernyataan.last()) {
             (Some(n), _) => ir_berakhir_return(n),
             (None, Some(PernyataanIr::Ekspresi(e))) => ir_berakhir_return(e),
             _ => false,
