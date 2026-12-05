@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0-M4 selesai. M5 (backend JavaScript) sedang berjalan: langkah 1 selesai (CI hijau pada 970fac1); langkah 2 (`struct`, `enum`, `match`) di-push pada sesi ini. 289 tes lulus (288 unit + 1 integrasi).
-**Tugas sesi berikutnya: M5 langkah 3 (metode dan fungsi terkait `MetodeIr`/`PanggilMetode` di JS).**
+M0-M4 selesai. M5 (backend JavaScript) langkah 1-2 selesai (CI hijau pada 25c3b0f); langkah 3 (`impl`/metode di JS) di-push pada sesi ini. 290 tes lulus (289 unit + 1 integrasi).
+**Tugas sesi berikutnya: M6 (tinjau ulang `match`/enum lengkap lintas pemeriksa, IR, dan JS).**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -50,11 +50,12 @@ M0-M4 selesai. M5 (backend JavaScript) sedang berjalan: langkah 1 selesai (CI hi
 - [x] 2026-12-02: M4 langkah 5: `src/ir.rs` menambah `EnumIr { nama, varian }`, `ProgramIr.enumerasi`, `JenisIr::Varian { enumerasi, varian, arg }` (`E::A`, `E::A(x)`), `JenisIr::Cocok { nilai, lengan }` dan `PolaIr` (`Literal`, `Bebas`, `Ikat`, `Varian`); pengikat hanya berlaku di badan lengan, beda tipe antar lengan ditolak berposisi. `turunkan` mendaftarkan nama `struct`/`enum` lalu medan dan varian; hanya `impl`, metode, dan fungsi terkait yang masih ditolak. 9 tes baru; 278 tes lulus (277 unit + 1 integrasi); CI hijau pada 59fc9ab (format sempat merah di a19abe6/f8ebd01, diperbaiki dengan `cargo fmt`).
 - [x] 2026-12-02: M4 langkah 6: `src/ir.rs` menambah `MetodeIr { tipe, penerima, fungsi }`, `ProgramIr.metode` (urutan penulisan) dan `JenisIr::PanggilMetode { tipe, metode, arg }` (`a.f(x)` menjadi `arg = [a, x]`, `T::f(y)` menjadi `arg = [y]`; tipe = tipe balik). `self` menjadi parameter pertama `("self", Tipe::Nama(T))`; tanda tangan semua metode didaftarkan sebelum badan diturunkan; fungsi/metode berbagi `turunkan_fungsi`; penolakan `impl` dihapus. 7 tes baru, 1 tes penolakan dihapus; 284 tes lulus (283 unit + 1 integrasi); CI hijau pada bc65351. M4 selesai.
 - [x] 2026-12-05: M5 langkah 1: `src/js.rs` (`ke_js(&ProgramIr) -> Result<String, Kesalahan>`) menghasilkan JavaScript untuk fungsi tingkat atas, ekspresi, `let`, blok, `if`/`else`, `while`, `for` rentang, penugasan, `return`, panggilan; `Int`/`Float` ke `number`, `/` `Int` ke `Math.trunc`, bayangan `let` di lingkup sama diganti nama. 5 tes baru (3 snapshot, penolakan struct/enum/impl, dan eksekusi `node`); 289 tes lulus (288 unit + 1 integrasi); CI hijau pada 970fac1 (Rust 1.75.0 dan stable).
+- [x] 2026-12-05: M5 langkah 2: `src/js.rs` mendukung `struct` (objek `{ k: v }`), akses medan `a.b`, `enum` (objek bertag `{ tag, data }`), `match` (rantai `if`/`else if`/`else` dengan pola bersarang), dan kesamaan struktural `_lontar_sama` untuk `==`/`!=` pada tipe pengguna. 2 tes baru (snapshot + eksekusi `node`); 290 tes lulus; CI hijau pada 25c3b0f (Rust 1.75.0 dan stable).
 ## Berikutnya
-1. **M5 langkah 3: metode dan fungsi terkait (`MetodeIr`, `PanggilMetode`) di JS** (rincian menyusul setelah M5 langkah 2 hijau).
-2. M6: tinjau ulang cakupan `match`/enum lintas pemeriksa, IR, dan JS (kelengkapan bersarang, tipe never).
-3. M7: backend Python, lalu C (satu backend per milestone/sesi).
-4. M8: CLI (`lontar berkas.lontar --target js`), stdlib mini (`cetak`), contoh program di `contoh/`.
+1. **M6: tinjau ulang cakupan `match`/enum lintas pemeriksa, IR, dan JS** (kelengkapan bersarang, `return` di cabang/lengan, dan contoh terintegrasi).
+2. M7 langkah 1: backend Python (`src/py.rs`).
+3. M7 langkah 2: backend C (`src/c.rs`).
+4. M8: CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (`cetak`), contoh program di `contoh/`.
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.

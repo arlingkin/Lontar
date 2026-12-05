@@ -1,7 +1,7 @@
-//! Backend JavaScript (M5 langkah 1-2): menurunkan `ProgramIr` menjadi kode JavaScript.
+//! Backend JavaScript (M5 langkah 1-3): menurunkan `ProgramIr` menjadi kode JavaScript.
 //! Mendukung ekspresi dasar, fungsi tingkat atas, `let`, blok, `if`/`else`, `while`,
 //! `for` pada rentang, penugasan, `return`, panggilan fungsi, `struct` (objek), `enum` (objek
-//! bertag), dan `match`. `impl`/metode ditolak dengan kesalahan jelas (menyusul di langkah 3).
+//! bertag), `match`, serta `impl` (metode berpenerima `self` dan fungsi terkait).
 
 use crate::ir::{FungsiIr, Ir, JenisIr, PernyataanIr, PolaIr, ProgramIr};
 use crate::kesalahan::Kesalahan;
@@ -29,16 +29,21 @@ function _lontar_sama(a, b) {
 
 /// Menghasilkan kode JavaScript dari `ProgramIr`.
 pub fn ke_js(program: &ProgramIr) -> Result<String, Kesalahan> {
-    if !program.metode.is_empty() {
-        return Err(galat("backend JS belum mendukung impl/metode"));
-    }
-
     let mut gen = Generator::baru();
-    for (i, f) in program.fungsi.iter().enumerate() {
-        if i > 0 {
+    let mut sudah = false;
+    for f in &program.fungsi {
+        if sudah {
             gen.tulis_baris("");
         }
-        gen.turunkan_fungsi(f)?;
+        gen.turunkan_fungsi(f, nama_aman_js(&f.nama))?;
+        sudah = true;
+    }
+    for m in &program.metode {
+        if sudah {
+            gen.tulis_baris("");
+        }
+        gen.turunkan_fungsi(&m.fungsi, nama_metode_js(&m.tipe, &m.fungsi.nama))?;
+        sudah = true;
     }
     if gen.pakai_sama {
         if gen.keluaran.is_empty() {
@@ -125,13 +130,12 @@ impl Generator {
         nama_aman_js(nama)
     }
 
-    fn turunkan_fungsi(&mut self, f: &FungsiIr) -> Result<(), Kesalahan> {
+    fn turunkan_fungsi(&mut self, f: &FungsiIr, nama_fn: String) -> Result<(), Kesalahan> {
         self.buka_lingkup();
         let mut params = Vec::with_capacity(f.param.len());
         for (p, _) in &f.param {
             params.push(self.daftar_nama(p));
         }
-        let nama_fn = nama_aman_js(&f.nama);
         self.tulis_baris(&format!("function {}({}) {{", nama_fn, params.join(", ")));
         self.indent += 1;
 
@@ -571,8 +575,16 @@ impl Generator {
                     Ok(tmp)
                 }
             }
-            JenisIr::PanggilMetode { .. } => {
-                Err(galat("panggilan metode belum didukung di backend JS"))
+            JenisIr::PanggilMetode { tipe, metode, arg } => {
+                let mut args = Vec::with_capacity(arg.len());
+                for a in arg {
+                    args.push(self.turunkan_ekspr(a)?);
+                }
+                Ok(format!(
+                    "{}({})",
+                    nama_metode_js(tipe, metode),
+                    args.join(", ")
+                ))
             }
         }
     }
@@ -713,9 +725,9 @@ fn butuh_pernyataan(ir: &Ir) -> bool {
         | JenisIr::Cocok { .. } => true,
         JenisIr::Negasi(x) | JenisIr::Tidak(x) => butuh_pernyataan(x),
         JenisIr::Biner { kiri, kanan, .. } => butuh_pernyataan(kiri) || butuh_pernyataan(kanan),
-        JenisIr::Panggil { arg, .. } | JenisIr::Varian { arg, .. } => {
-            arg.iter().any(butuh_pernyataan)
-        }
+        JenisIr::Panggil { arg, .. }
+        | JenisIr::Varian { arg, .. }
+        | JenisIr::PanggilMetode { arg, .. } => arg.iter().any(butuh_pernyataan),
         JenisIr::LiteralStruct { medan, .. } => medan.iter().any(|(_, v)| butuh_pernyataan(v)),
         JenisIr::Medan { objek, .. } => butuh_pernyataan(objek),
         _ => false,
@@ -766,6 +778,10 @@ fn escape_js_str(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+fn nama_metode_js(tipe: &str, metode: &str) -> String {
+    format!("_m_{}_{}", tipe, metode)
 }
 
 fn nama_aman_js(nama: &str) -> String {
@@ -892,9 +908,89 @@ function cari(n) {
     }
 
     #[test]
-    fn tolak_impl_metode() {
-        let s = "struct P { x: i32 }\nimpl P { fn f(self) -> i32 { self.x } }";
-        assert!(kompilasi_ke_js(s).is_err());
+    fn snapshot_metode_dan_fungsi_terkait() {
+        let sumber = "\
+struct Titik { x: i32, y: i32 }
+impl Titik {
+    fn asal() -> Titik {
+        Titik { x: 0, y: 0 }
+    }
+    fn jumlah(self) -> i32 {
+        self.x + self.y
+    }
+}
+
+fn main() -> i32 {
+    let t = Titik::asal()
+    t.jumlah()
+}";
+        let js = kompilasi_ke_js(sumber).unwrap();
+        let harapan = "\
+function main() {
+    let t = _m_Titik_asal();
+    return _m_Titik_jumlah(t);
+}
+
+function _m_Titik_asal() {
+    return ({ x: 0, y: 0 });
+}
+
+function _m_Titik_jumlah(self) {
+    return (self.x + self.y);
+}
+";
+        assert_eq!(js, harapan);
+    }
+
+    #[test]
+    fn jalankan_metode_dengan_node() {
+        let sumber = "\
+struct Penghitung { nilai: i32 }
+impl Penghitung {
+    fn baru(awal: i32) -> Penghitung {
+        Penghitung { nilai: awal }
+    }
+    fn tambah(self, n: i32) -> Penghitung {
+        Penghitung { nilai: self.nilai + n }
+    }
+    fn baca(self) -> i32 {
+        self.nilai
+    }
+}
+
+enum Arah { Kiri(i32), Kanan(i32) }
+impl Arah {
+    fn geser(self) -> i32 {
+        match self {
+            Arah::Kiri(n) => -n,
+            Arah::Kanan(n) => n,
+        }
+    }
+}
+
+fn main() -> i32 {
+    let p = Penghitung::baru(10).tambah(5)
+    let a = Arah::Kanan(7).geser() + Arah::Kiri(2).geser()
+    p.baca() + a
+}";
+        let js = kompilasi_ke_js(sumber).unwrap();
+        let skrip = format!("{}\nconsole.log(main());", js);
+        let hasil = match Command::new("node").arg("-e").arg(&skrip).output() {
+            Ok(out) => out,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("tes jalankan_metode_dengan_node dilewati: 'node' tidak ditemukan");
+                return;
+            }
+            Err(e) => panic!("gagal menjalankan node: {}", e),
+        };
+        assert!(
+            hasil.status.success(),
+            "node gagal: {}",
+            String::from_utf8_lossy(&hasil.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&hasil.stdout);
+        // p.baca()=15, a=7+(-2)=5 -> 20
+        assert_eq!(stdout.trim(), "20");
     }
 
     #[test]
