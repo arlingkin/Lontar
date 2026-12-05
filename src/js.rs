@@ -212,11 +212,7 @@ impl Generator {
         }
     }
 
-    fn turunkan_blok_isi(
-        &mut self,
-        ir: &Ir,
-        sasaran: Option<&str>,
-    ) -> Result<(), Kesalahan> {
+    fn turunkan_blok_isi(&mut self, ir: &Ir, sasaran: Option<&str>) -> Result<(), Kesalahan> {
         self.buka_lingkup();
         match &ir.jenis {
             JenisIr::Blok { pernyataan, nilai } => {
@@ -701,7 +697,7 @@ fn cari(n: i32) -> i32 {
             return i
         }
         i = i + 1
-    }
+    };
     -1
 }";
         let js = kompilasi_ke_js(sumber).unwrap();
