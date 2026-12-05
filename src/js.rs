@@ -440,7 +440,8 @@ impl Generator {
                 let ka = self.turunkan_ekspr(kanan)?;
                 if *op == Op::Bagi && kiri.tipe == Tipe::Int {
                     Ok(format!("Math.trunc({} / {})", k, ka))
-                } else if matches!(op, Op::Sama | Op::BedaDari) && matches!(kiri.tipe, Tipe::Nama(_))
+                } else if matches!(op, Op::Sama | Op::BedaDari)
+                    && matches!(kiri.tipe, Tipe::Nama(_))
                 {
                     self.pakai_sama = true;
                     if *op == Op::Sama {
@@ -973,7 +974,9 @@ fn main() -> i32 {
         let hasil = match Command::new("node").arg("-e").arg(&skrip).output() {
             Ok(out) => out,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                eprintln!("tes jalankan_struct_enum_match_dengan_node dilewati: 'node' tidak ditemukan");
+                eprintln!(
+                    "tes jalankan_struct_enum_match_dengan_node dilewati: 'node' tidak ditemukan"
+                );
                 return;
             }
             Err(e) => panic!("gagal menjalankan node: {}", e),
