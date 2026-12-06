@@ -10,7 +10,7 @@ Lontar adalah bahasa pemrograman buatan sendiri: sintaks mirip Rust, tetapi lebi
 
 Lontar masih tahap awal. Yang sudah jalan: **lexer** dan **parser** (sampai ekspresi, `let`, blok, `fn`, panggilan fungsi, `if`/`else`, `while`, `for`, `return`, penugasan, literal string/char, akses `a.b`, literal struct `P { a: 1 }`, `match` dengan pola, jalur `E::A`, serta deklarasi `struct`, `enum` (varian boleh berdata), `impl`). Pemeriksa tipe sudah berjalan (aturan tipe operator, posisi baris:kolom pada seluruh AST, dan pemeriksaan ekspresi: literal, nama, operator, blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, `periksa_program` untuk fungsi tingkat atas, serta deklarasi `struct`/`enum`/`impl` dengan tipe pengguna sebagai nama tipe); nilai `struct` sudah bisa dibuat (literal struct) dan dibaca (akses medan); `match`, enum berdata, metode (`a.f(x)` dengan penerima `self`), dan fungsi terkait (`P::f(x)`) sudah diperiksa; IR baru mulai ada (`src/ir.rs`: literal, nama, operator, blok dengan `let`, `if`/`else`, `while`, `for`, penugasan, `return`, fungsi, panggilan, `struct`, `enum`, `match`, `impl` (metode dan fungsi terkait), dan `turunkan(&Program)`); backend JavaScript, Python, dan C sudah ada, dan CLI `lontar berkas.lontar [--target js|py|c]` mengompilasi program ke stdout. Fungsi bawaan `cetak(x)` (`i32`, `bool`, `str`) tersedia. `cargo run` tanpa argumen mencetak versi.
 
-Detail kemajuan ada di [ROADMAP.md](ROADMAP.md), rancangan bahasa di [SPEC.md](SPEC.md).
+Panduan penggunaan lengkap (untuk apa, cara kompilasi dan menjalankan, tur bahasa, batasan) ada di [USE.md](USE.md). Detail kemajuan ada di [ROADMAP.md](ROADMAP.md), rancangan bahasa di [SPEC.md](SPEC.md).
 
 
  <h1 align="center">Contoh sintaks yang sudah bisa diurai</h1>
@@ -30,6 +30,8 @@ fn main() {
 Titik koma opsional; ekspresi terakhir blok (tanpa `;`) menjadi nilai blok.
 
 ## Cara menggunakan
+
+Panduan lengkap: [USE.md](USE.md).
 
 Prasyarat: Rust (diuji di 1.75.0 dan stable).
 
@@ -87,6 +89,7 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `src/pemeriksa.rs` | `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` | M3 langkah 4-7 dan M3b langkah 1-3: lingkup nama, tabel fungsi, tabel metode, tabel tipe pengguna, medan `struct`, dan varian `enum`, dan pemeriksaan literal (termasuk string/char), nama, operator, akses `a.b`, literal struct, jalur `E::A`, `match` (pola, pengikat, kelengkapan), panggilan metode dan fungsi terkait (`self`), blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, serta fungsi tingkat atas, `struct`, `enum`, dan `impl` (nama unik, medan/varian unik, tipe dikenal), dengan kesalahan berposisi. |
 | `src/parser.rs` | `parse_ekspr`, `parse_program`, `Ekspr`, `JenisEkspr`, `Posisi`, `NamaTipe`, `Pernyataan`, `Blok`, `Param`, `Fungsi`, `Medan`, `Struktur`, `Varian`, `Enumerasi`, `Pola`, `JenisPola`, `Lengan`, `Impl`, `Program`, `Op` | Mengubah token menjadi AST; tiap `Ekspr`, deklarasi, dan `NamaTipe` membawa `Posisi` (baris:kolom token pertamanya). `parse_ekspr` mengurai satu ekspresi; `parse_program` mengurai deretan `fn`, `struct`, `enum`, dan `impl` tingkat atas. |
 | `tests/dasar.rs` | tes integrasi | Memastikan biner mencetak nama dan versi. |
+| `USE.md` | dokumen | Panduan penggunaan lengkap. |
 | `tests/cli.rs` | tes integrasi | Menguji biner: tiap target, kesalahan sumber (kode 1), target tak dikenal dan berkas tak ada (kode 2). |
 | `tests/cetak.rs` | tes integrasi | `cetak` di tiga backend (dijalankan dengan `node`, `python3`, `cc`) dan penolakannya. |
 | `icon.png` | | Ikon proyek (512x512): daun lontar tersenyum dengan lubang tali sebagai mata, diapit `{ }`. Tampil di bagian atas README. |

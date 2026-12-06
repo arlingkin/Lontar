@@ -64,7 +64,7 @@ AKHIR
    ringkas); Peta jalan; Ide/Utang (tambah temuan, hapus yang selesai).
 3. SPEC.md jika tata bahasa, aturan tipe, IR, atau rancangan berubah (termasuk
    "Belum didukung" dan bagian rancangan yang kini sudah diimplementasi).
-4. [README.md](README.md) jika ada berkas, API publik, atau perilaku baru (Status, daftar
+4. [README.md](README.md) dan [USE.md](USE.md) (panduan pemakai; contohnya harus sesuai perilaku CLI) jika ada berkas, API publik, atau perilaku baru (Status, daftar
    kode, contoh, cara pakai). Contoh kode di README harus pernah dijalankan.
 5. CLAUDE.md bagian Peta milestone bila milestone bergeser.
 6. Cek konsistensi: jumlah tes, SHA, dan nama berkas di dokumen harus sama
