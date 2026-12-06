@@ -1,6 +1,6 @@
 # ROADMAP
 ## Status singkat
-M0-M7 selesai; M8 langkah 1 (CLI `lontar berkas.lontar [--target js|py|c]`, `src/kompilasi.rs`) selesai, CI hijau pada 2069115. Sisa M8: stdlib `cetak` dan contoh program.
+M0-M7 selesai; M8 langkah 1 (CLI) dan langkah 2 (`cetak` untuk `i32`/`bool`/`str`, CI hijau pada 016fd89) selesai. Sisa M8: contoh program di `contoh/`.
 **Tugas sesi berikutnya: lihat Berikutnya #1.**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
@@ -56,11 +56,10 @@ M0-M7 selesai; M8 langkah 1 (CLI `lontar berkas.lontar [--target js|py|c]`, `src
 - [x] 2026-12-05: M7 langkah 1: `src/py.rs` (`ke_py(&ProgramIr) -> Result<String, Kesalahan>`) backend Python 3 lengkap (ekspresi, kontrol alur, `struct` `dict`, `enum` `tuple`, `match`, `impl`, pembagian bulat `_lontar_bagi`). 2 tes baru (snapshot + eksekusi `python3`); 296 tes lulus; CI hijau pada bac1ba4 (Rust 1.75.0 dan stable).
 - [x] 2026-12-05: M7 langkah 2: `src/c.rs` (`ke_c(&ProgramIr) -> Result<String, Kesalahan>`) backend C99 lengkap (ekspresi, kontrol alur, `struct`, `enum` tagged union, `match`, `impl`). 2 tes (snapshot + eksekusi `cc`); CI hijau pada 576c5b5 (Rust 1.75.0 dan stable; implementasi 0c098f5). M7 selesai.
 - [x] 2026-12-06: M8 langkah 1: `src/kompilasi.rs` (`Target`, `Target::dari_nama`, `kompilasi(sumber, Target)`), `src/main.rs` (`lontar berkas [--target js|py|c]`, bawaan `js`; kesalahan kompilasi kode 1, argumen/berkas salah kode 2; tanpa argumen mencetak `salam()`), `tests/cli.rs`. 8 tes baru (4 unit, 4 integrasi); CI hijau pada 2069115 (Rust 1.75.0 dan stable).
+- [x] 2026-12-06: M8 langkah 2: fungsi bawaan `cetak(x)` untuk `i32`/`bool`/`str` (`src/pemeriksa.rs` menolak tipe lain, jumlah argumen salah, dan `fn cetak`; `src/ir.rs` `Panggil { fungsi: "cetak" }` bertipe `()`; JS `console.log`, Python `print`, C `printf`; `bool` tercetak `true`/`false` di ketiganya). 4 tes baru di `tests/cetak.rs` (eksekusi `node`, `python3`, `cc`, dan penolakan); CI hijau pada 016fd89 (Rust 1.75.0 dan stable).
 ## Berikutnya
-1. **M8 langkah 2: stdlib mini `cetak`.** Tujuan: fungsi bawaan `cetak(x)` mencetak satu baris untuk `Int`, `Float`, `Bool`, `str`, `char`. Berkas: `src/pemeriksa.rs` (daftarkan `cetak` sebagai fungsi bawaan; definisi ulang `cetak` ditolak), `src/ir.rs` (panggilan bawaan), `src/js.rs` (`console.log`), `src/py.rs` (`print`), `src/c.rs` (`printf` per tipe), `SPEC.md`, `README.md`. Langkah: putuskan bentuk tanda tangan (parameter bertipe per jenis argumen) dan catat di Keputusan desain; tes pemeriksa per tipe; tes eksekusi `node`/`python3`/`cc` mencetak keluaran yang sama. Selesai bila: tiga backend mencetak sama untuk Int/Bool/str dan CI hijau. Awas: format `Bool` (`true` vs `True`) dan `Float` berbeda antar bahasa, samakan; kode Rust 1.75, fmt bersih, tanpa dependensi.
-2. M8 langkah 2: stdlib mini `cetak` (pemeriksa, IR, tiga backend).
-3. M8 langkah 3: contoh program di `contoh/` yang diuji CI (kompilasi tiap target; jalankan dengan node/python3/cc).
-4. Penutupan proyek: verifikasi semua milestone `[x]`, `SPEC.md`/`README.md`/`ROADMAP.md` konsisten, bump versi (dengan persetujuan), CI hijau.
+1. **M8 langkah 3: contoh program di `contoh/`.** Tujuan: 2-3 program Lontar (mis. `halo.lontar` dengan `cetak`, `faktorial.lontar`, satu dengan `struct`/`enum`/`match`) yang diuji CI. Berkas: `contoh/*.lontar`, `tests/contoh.rs` (kompilasi tiap contoh ke js/py/c, jalankan dengan `node`/`python3`/`cc` seperti `tests/cetak.rs`, bandingkan keluaran sama), `README.md` (daftar contoh dan cara pakai; contoh harus pernah dijalankan). Selesai bila: keluaran identik di tiga backend dan CI hijau. Awas: hanya `cetak` untuk `i32`/`bool`/`str`; `fn main` dipanggil lewat pembungkus tes (JS `main();`, Python `main()`, C `lontar_main()` di `int main`); kode Rust 1.75, fmt bersih, tanpa dependensi.
+2. Penutupan M8 dan proyek: playground (opsional, tanyakan pemilik), verifikasi semua milestone `[x]`, `SPEC.md`/`README.md`/`ROADMAP.md` konsisten, bump versi (dengan persetujuan), CI hijau.
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
@@ -73,6 +72,7 @@ M0-M7 selesai; M8 langkah 1 (CLI `lontar berkas.lontar [--target js|py|c]`, `src
 - M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), playground, contoh program di `contoh/` yang diuji CI.
 - Penutupan proyek (rapi): semua milestone `[x]`, README dan SPEC lengkap dan akurat, tidak ada catatan usang di ROADMAP, versi dinaikkan sesuai aturan, CI hijau.
 ## Ide / Utang teknis
+- `cetak` belum mendukung `f64` dan `char` (format `Float` dan pengodean `char` di C berbeda antar bahasa); putuskan format seragam sebelum menambahnya.
 - Pemeriksa: lengan `match` yang tak terjangkau belum dideteksi.
 - Tipe awal menyatukan semua ukuran bilangan (`Int`, `Float`); pisahkan (`i32` vs `i64`) bila backend membutuhkannya.
 - Parser belum mengenal `mut self`/`self: T`, penugasan ke sasaran selain nama (mis. `a.b = e`), `let` tanpa nilai awal, pola tuple/rentang/`|`/penjaga `if`, dan tipe non-sederhana (`&T`, generik). AST literal struct belum menyimpan posisi nama medan. Operator biner melanjutkan ekspresi lintas baris (`a\n+ b` = `a + b`).
