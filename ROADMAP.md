@@ -1,7 +1,7 @@
 # ROADMAP
 ## Status singkat
-M0-M6 selesai; M7 langkah 1 (backend Python `src/py.rs`, CI hijau pada bac1ba4) selesai. M7 langkah 2 (backend C `src/c.rs`) di-push pada sesi ini.
-**Tugas sesi berikutnya: M8 (CLI `lontar berkas.lontar --target js|py|c`, stdlib mini `cetak`, contoh program di `contoh/`).**
+M0-M7 selesai; M7 langkah 2 (backend C `src/c.rs`) CI hijau pada 576c5b5. M8 (CLI, stdlib mini, contoh) dikerjakan per langkah kecil.
+**Tugas sesi berikutnya: lihat Berikutnya #1.**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
 - Pipeline: sumber -> lexer -> parser/AST -> pemeriksa tipe -> IR -> backend.
@@ -54,9 +54,12 @@ M0-M6 selesai; M7 langkah 1 (backend Python `src/py.rs`, CI hijau pada bac1ba4) 
 - [x] 2026-12-05: M5 langkah 3: `src/js.rs` mendukung `impl` (metode berpenerima `self` dan fungsi terkait menjadi `_m_<Tipe>_<metode>`). 2 tes baru (snapshot + eksekusi `node`); 291 tes lulus; CI hijau pada 99d0358 (Rust 1.75.0 dan stable). M5 selesai.
 - [x] 2026-12-05: M6: kelengkapan `match` rekursif (`pola_baris_lengkap` untuk `Bool` dan `enum` bersarang di `src/pemeriksa.rs`), penyatuan cabang/lengan yang berakhir dengan `return` (`ekspr_berakhir_return` dan `ir_berakhir_return`), dan tes terintegrasi `node`. 3 tes baru; 294 tes lulus; CI hijau pada f5f7ab8 (Rust 1.75.0 dan stable). M6 selesai.
 - [x] 2026-12-05: M7 langkah 1: `src/py.rs` (`ke_py(&ProgramIr) -> Result<String, Kesalahan>`) backend Python 3 lengkap (ekspresi, kontrol alur, `struct` `dict`, `enum` `tuple`, `match`, `impl`, pembagian bulat `_lontar_bagi`). 2 tes baru (snapshot + eksekusi `python3`); 296 tes lulus; CI hijau pada bac1ba4 (Rust 1.75.0 dan stable).
+- [x] 2026-12-05: M7 langkah 2: `src/c.rs` (`ke_c(&ProgramIr) -> Result<String, Kesalahan>`) backend C99 lengkap (ekspresi, kontrol alur, `struct`, `enum` tagged union, `match`, `impl`). 2 tes (snapshot + eksekusi `cc`); CI hijau pada 576c5b5 (Rust 1.75.0 dan stable; implementasi 0c098f5). M7 selesai.
 ## Berikutnya
-1. **M8: CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (`cetak`), contoh program di `contoh/`** (diuji CI).
-2. Penutupan proyek: verifikasi semua milestone `[x]`, `SPEC.md`/`README.md`/`ROADMAP.md` konsisten, bump versi, CI hijau.
+1. **M8 langkah 1: CLI.** Tujuan: `lontar berkas.lontar [--target js|py|c]` mengompilasi ke stdout. Berkas: `src/kompilasi.rs` (`Target`, `Target::dari_nama`, `kompilasi(sumber, Target)` = tokenisasi, parse_program, periksa_program, turunkan, ke_js/ke_py/ke_c), `src/lib.rs` (`pub mod kompilasi`), `src/main.rs`, `tests/cli.rs`. Langkah: tanpa argumen tetap mencetak `salam()`; target bawaan `js`; kesalahan kompilasi ke stderr (`Kesalahan` Display), keluar kode 1; argumen salah atau berkas tak terbaca: pesan Indonesia, kode 2. Selesai bila: tes unit tiap target, tes biner (sukses, kesalahan sumber, target tak dikenal, berkas tak ada) dan CI hijau. Awas: kode Rust 1.75, fmt bersih, tanpa dependensi, tes lama `biner_mencetak_nama_dan_versi` tetap lulus.
+2. M8 langkah 2: stdlib mini `cetak` (pemeriksa, IR, tiga backend).
+3. M8 langkah 3: contoh program di `contoh/` yang diuji CI (kompilasi tiap target; jalankan dengan node/python3/cc).
+4. Penutupan proyek: verifikasi semua milestone `[x]`, `SPEC.md`/`README.md`/`ROADMAP.md` konsisten, bump versi (dengan persetujuan), CI hijau.
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
@@ -66,7 +69,7 @@ M0-M6 selesai; M7 langkah 1 (backend Python `src/py.rs`, CI hijau pada bac1ba4) 
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
 - M6 `match` dan enum lengkap lintas pemeriksa, IR, dan JS.
 - M7 backend Python, lalu C (satu backend per sesi).
-- M8 CLI (`lontar berkas.lontar --target js`), stdlib mini (cetak), playground, contoh program di `contoh/` yang diuji CI.
+- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), playground, contoh program di `contoh/` yang diuji CI.
 - Penutupan proyek (rapi): semua milestone `[x]`, README dan SPEC lengkap dan akurat, tidak ada catatan usang di ROADMAP, versi dinaikkan sesuai aturan, CI hijau.
 ## Ide / Utang teknis
 - Pemeriksa: lengan `match` yang tak terjangkau belum dideteksi.
