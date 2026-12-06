@@ -4,6 +4,7 @@ pub mod c;
 pub mod ir;
 pub mod js;
 pub mod kesalahan;
+pub mod kompilasi;
 pub mod lexer;
 pub mod parser;
 pub mod pemeriksa;

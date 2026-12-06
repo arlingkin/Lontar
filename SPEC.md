@@ -140,6 +140,9 @@ Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan bac
 - `==`/`!=` pada `str` memakai `strcmp`, dan pada `struct`/`enum` memakai `_lontar_eq_<Nama>`.
 - `fn main` diturunkan sebagai `lontar_main`, sedangkan `impl` menjadi `_m_<Tipe>_<metode>(...)`.
 
+## CLI (M8 langkah 1, diimplementasi)
+`src/kompilasi.rs`: `kompilasi(sumber, Target) -> Result<String, Kesalahan>` menjalankan tokenisasi, `parse_program`, `periksa_program`, `turunkan`, lalu `ke_js`/`ke_py`/`ke_c`. Biner: `lontar` (tanpa argumen mencetak `salam()`), `lontar berkas.lontar [--target js|py|c]` (bawaan `js`) mencetak hasil ke stdout. Kesalahan kompilasi ke stderr sebagai `<berkas>: kesalahan di baris B, kolom K: <pesan>` dengan kode keluar 1; argumen salah, target tak dikenal, atau berkas tak terbaca: pesan ke stderr dengan kode keluar 2.
+
 ## Verifikasi
 Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.
 
