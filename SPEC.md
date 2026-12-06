@@ -143,6 +143,9 @@ Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan bac
 ## CLI (M8 langkah 1, diimplementasi)
 `src/kompilasi.rs`: `kompilasi(sumber, Target) -> Result<String, Kesalahan>` menjalankan tokenisasi, `parse_program`, `periksa_program`, `turunkan`, lalu `ke_js`/`ke_py`/`ke_c`. Biner: `lontar` (tanpa argumen mencetak `salam()`), `lontar berkas.lontar [--target js|py|c]` (bawaan `js`) mencetak hasil ke stdout. Kesalahan kompilasi ke stderr sebagai `<berkas>: kesalahan di baris B, kolom K: <pesan>` dengan kode keluar 1; argumen salah, target tak dikenal, atau berkas tak terbaca: pesan ke stderr dengan kode keluar 2.
 
+## Pustaka standar mini (M8 langkah 2, diimplementasi)
+`cetak(x)`: fungsi bawaan, satu argumen bertipe `i32`, `bool`, atau `str`; mencetak satu baris dan bernilai `()`. Tipe lain atau jumlah argumen salah = kesalahan berposisi; mendefinisikan `fn cetak` ditolak (`'cetak' adalah fungsi bawaan`). Di IR berupa `Panggil { fungsi: "cetak" }` bertipe `()`. Keluaran sama di semua backend: `true`/`false` untuk `bool`. JS `console.log`, Python `print` (bool lewat `"true"`/`"false"`), C `printf`. `f64` dan `char` belum didukung (format antar bahasa berbeda).
+
 ## Verifikasi
 Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.
 

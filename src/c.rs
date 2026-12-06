@@ -708,6 +708,15 @@ impl Generator {
                 for a in arg {
                     args.push(self.turunkan_ekspr(a)?);
                 }
+                if fungsi == "cetak" {
+                    let a0 = &args[0];
+                    let cetak = match arg[0].tipe {
+                        Tipe::Bool => format!(r#"printf("%s\n", ({}) ? "true" : "false")"#, a0),
+                        Tipe::Str => format!(r#"printf("%s\n", {})"#, a0),
+                        _ => format!(r#"printf("%lld\n", (long long)({}))"#, a0),
+                    };
+                    return Ok(format!("((void){}, ((LontarUnit){{0}}))", cetak));
+                }
                 Ok(format!("{}({})", nama_fungsi_c(fungsi), args.join(", ")))
             }
             JenisIr::LiteralStruct { nama, medan } => {

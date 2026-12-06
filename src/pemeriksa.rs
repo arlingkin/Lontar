@@ -466,6 +466,18 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
                 JenisEkspr::Nama(n) => n,
                 _ => return Err(galat(fungsi.pos, "hanya nama fungsi yang dapat dipanggil")),
             };
+            if nama.as_str() == "cetak" {
+                if arg.len() != 1 {
+                    let pesan = format!("'cetak' butuh 1 argumen, diberi {}", arg.len());
+                    return Err(galat(e.pos, pesan));
+                }
+                let t = periksa_ekspr(&arg[0], env)?;
+                if !matches!(t, Tipe::Int | Tipe::Bool | Tipe::Str) {
+                    let pesan = format!("'cetak' belum mendukung tipe {}", t);
+                    return Err(galat(arg[0].pos, pesan));
+                }
+                return Ok(Tipe::Unit);
+            }
             let (param, balik) = env.cari_fungsi(nama).ok_or_else(|| {
                 galat(fungsi.pos, format!("fungsi '{}' belum didefinisikan", nama))
             })?;
@@ -945,6 +957,9 @@ pub fn periksa_program(p: &Program) -> Result<(), Kesalahan> {
     periksa_deklarasi(p, &mut env)?;
     let mut tanda = Vec::new();
     for f in &p.fungsi {
+        if f.nama == "cetak" {
+            return Err(galat(f.pos, "'cetak' adalah fungsi bawaan"));
+        }
         if env.cari_fungsi(&f.nama).is_some() {
             return Err(galat(
                 f.pos,

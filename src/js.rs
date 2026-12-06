@@ -539,7 +539,12 @@ impl Generator {
                 for a in arg {
                     args.push(self.turunkan_ekspr(a)?);
                 }
-                Ok(format!("{}({})", nama_aman_js(fungsi), args.join(", ")))
+                let nama = if fungsi == "cetak" {
+                    "console.log".to_string()
+                } else {
+                    nama_aman_js(fungsi)
+                };
+                Ok(format!("{}({})", nama, args.join(", ")))
             }
             JenisIr::LiteralStruct { nama: _, medan } => {
                 let mut pasangan = Vec::with_capacity(medan.len());

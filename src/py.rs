@@ -485,6 +485,12 @@ impl Generator {
                 for a in arg {
                     args.push(self.turunkan_ekspr(a)?);
                 }
+                if fungsi == "cetak" {
+                    if arg[0].tipe == Tipe::Bool {
+                        return Ok(format!("print(\"true\" if {} else \"false\")", args[0]));
+                    }
+                    return Ok(format!("print({})", args[0]));
+                }
                 Ok(format!("{}({})", nama_aman_py(fungsi), args.join(", ")))
             }
             JenisIr::LiteralStruct { nama: _, medan } => {

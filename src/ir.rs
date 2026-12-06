@@ -362,6 +362,20 @@ pub fn turunkan_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Ir, Kesalahan> 
                 JenisEkspr::Nama(n) => n,
                 _ => return Err(galat(e.pos, "ekspresi ini belum dapat diturunkan ke IR")),
             };
+            if nama.as_str() == "cetak" {
+                let mut hasil = Vec::new();
+                for a in arg {
+                    hasil.push(turunkan_ekspr(a, env)?);
+                }
+                let jenis = JenisIr::Panggil {
+                    fungsi: nama.clone(),
+                    arg: hasil,
+                };
+                return Ok(Ir {
+                    jenis,
+                    tipe: Tipe::Unit,
+                });
+            }
             let (_, balik) = env.cari_fungsi(nama).ok_or_else(|| {
                 galat(fungsi.pos, format!("fungsi '{}' belum didefinisikan", nama))
             })?;
