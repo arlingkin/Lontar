@@ -15,7 +15,7 @@ pub mod wasm;
 pub const NAMA: &str = "Lontar";
 pub const VERSI: &str = env!("CARGO_PKG_VERSION");
 
-/// Teks identitas kompiler, mis. `Lontar v0.1.0`.
+/// Teks identitas kompiler, mis. `Lontar v0.2.0`.
 pub fn salam() -> String {
     format!("{} v{}", NAMA, VERSI)
 }

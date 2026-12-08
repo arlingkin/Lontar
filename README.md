@@ -38,7 +38,7 @@ Prasyarat: Rust (diuji di 1.75.0 dan stable).
 | Perintah | Fungsi |
 |---|---|
 | `cargo build` | Membangun kompiler |
-| `cargo run` | Mencetak `Lontar v0.1.0` |
+| `cargo run` | Mencetak `Lontar v0.2.0` |
 | `cargo run -- berkas.lontar --target py` | Mengompilasi `berkas.lontar` ke `js` (bawaan), `py`, atau `c` di stdout; kesalahan ke stderr (kode keluar 1; argumen salah atau berkas tak terbaca: 2) |
 | `cargo test` | Menjalankan seluruh tes |
 | `cargo fmt --check` | Memeriksa format (juga diperiksa CI) |

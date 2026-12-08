@@ -14,7 +14,7 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), 3 (contoh di `contoh/`, CI hijau
 - IR (diputuskan 2026-12-01): tiap node IR membawa `tipe` (`Ir { jenis, tipe }`) dan tanpa posisi, supaya backend tidak menghitung ulang tipe; `turunkan_ekspr` menghitung tipe dengan aturan `src/tipe.rs` dan `Lingkungan`, dan mengandaikan AST sudah lolos pemeriksa. Jenis yang belum dicakup ditolak dengan kesalahan berposisi.
 - Pemeriksa tipe melapor kesalahan pertama saja (`Result<_, Kesalahan>`); pelaporan banyak kesalahan menyusul.
 - Backend JS (diputuskan 2026-12-05): `Int` dan `Float` menjadi `number` JS (presisi bulat aman sampai 2^53 - 1); `/` pada `Int` memakai `Math.trunc(a / b)`; `==`/`!=` menjadi `===`/`!==`; `Str`/`Char` menjadi string JS; `()` menjadi `undefined`; blok/`if`/`match` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (bukan IIFE, agar `return` tetap keluar dari fungsi).
-- Playground (diputuskan 2026-12-08, disetujui pemilik): dikerjakan tanpa dependensi baru. Kompiler dibangun sebagai `cdylib` ke `wasm32-unknown-unknown` dengan ekspor C-ABI manual di `src/wasm.rs` (tanpa `wasm-bindgen`); halaman statis di `playground/` (JS murni, ES module) dan program hasil JS dijalankan di Web Worker dengan batas 3 detik dan 1000 baris keluaran. Target py/c hanya ditampilkan, tidak dijalankan. Bump `version` belum disetujui: tetap 0.1.0.
+- Playground (diputuskan 2026-12-08, disetujui pemilik): dikerjakan tanpa dependensi baru. Kompiler dibangun sebagai `cdylib` ke `wasm32-unknown-unknown` dengan ekspor C-ABI manual di `src/wasm.rs` (tanpa `wasm-bindgen`); halaman statis di `playground/` (JS murni, ES module) dan program hasil JS dijalankan di Web Worker dengan batas 3 detik dan 1000 baris keluaran. Target py/c hanya ditampilkan, tidak dijalankan. Bump `version` disetujui pemilik (2026-12-08): 0.1.0 -> 0.2.0 saat M8 ditutup.
 ## Selesai
 - [x] 2026-11-24: Membuat SPEC.md awal dan roadmap proyek.
 - [x] 2026-11-25: M0 kode: `Cargo.toml`, `src/lib.rs` (`salam()`), `src/main.rs`, `tests/dasar.rs`, `.gitignore`.
@@ -84,7 +84,6 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), 3 (contoh di `contoh/`, CI hijau
 - Evaluasi backend pertama setelah IR; JavaScript tetap kandidat awal.
 - Tentukan strategi pengelolaan memori sebelum implementasi runtime (cakupan tipe awal sudah diputuskan: Int/Float/Bool/Unit).
 - Sandbox (jika perlu cargo lokal): `apt-get update && apt-get install cargo rustfmt` (Rust 1.75, tanpa clippy); kode harus kompatibel Rust 1.75 selama dipakai.
-- Penutupan M3: kriteria selesai terpenuhi untuk cakupan saat ini, tetapi `version` di `Cargo.toml` belum dinaikkan (M1/M2/M4 juga belum); keputusan bump menunggu persetujuan pemilik (commit tersendiri + README/ROADMAP).
 - Tipe never belum ada: `return` bertipe `()` dan `berakhir_dengan_return` menambal kasus badan fungsi; `let x: i32 = if c { return 1 } else { 2 }` mungkin ditolak.
 - `==`/`!=` pada tipe pengguna lolos bila kedua sisi tipe sama (belum ada aturan `PartialEq`).
 - Urutan galat: tanda tangan semua `impl` dikumpulkan dan diperiksa sebelum badan fungsi tingkat atas, jadi galat tanda tangan metode dilaporkan lebih dulu daripada galat badan fungsi global.
