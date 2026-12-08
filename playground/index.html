@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lontar Playground</title>
+<meta name="description" content="Coba bahasa pemrograman Lontar langsung di peramban: kompilasi ke JavaScript, Python, atau C.">
+<style>
+  :root { color-scheme: light dark; --bg:#fbf8f1; --fg:#1d1b16; --muted:#5f5a4d; --kartu:#fff; --garis:#d9d2bf; --aksen:#7a4b12; --aksen-fg:#fff; --galat:#a31515; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17150f; --fg:#f1ecde; --muted:#b2ab98; --kartu:#201d15; --garis:#3a3526; --aksen:#e0a85a; --aksen-fg:#1d1b16; --galat:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:16px; display:grid; gap:12px; }
+  h1 { margin:0; font-size:1.4rem; }
+  p.sub { margin:0; color:var(--muted); }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
+  label { display:grid; gap:2px; font-size:.85rem; color:var(--muted); }
+  select, button, textarea { font:inherit; color:inherit; background:var(--kartu); border:1px solid var(--garis); border-radius:6px; }
+  select, button { padding:8px 12px; min-height:44px; }
+  button.utama { background:var(--aksen); color:var(--aksen-fg); border-color:var(--aksen); font-weight:600; }
+  button:disabled { opacity:.5; }
+  :focus-visible { outline:3px solid var(--aksen); outline-offset:2px; }
+  textarea { width:100%; min-height:260px; padding:10px; font:14px/1.5 ui-monospace, Menlo, Consolas, monospace; resize:vertical; tab-size:4; }
+  .panel { display:grid; gap:12px; }
+  @media (min-width:800px) { .panel { grid-template-columns:1fr 1fr; } }
+  section { display:grid; gap:4px; min-width:0; }
+  h2 { margin:0; font-size:.95rem; color:var(--muted); }
+  pre { margin:0; padding:10px; min-height:120px; max-height:360px; overflow:auto; background:var(--kartu); border:1px solid var(--garis); border-radius:6px; font:13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+  pre.galat { color:var(--galat); }
+  #status { min-height:1.5em; color:var(--muted); font-size:.9rem; }
+  footer { color:var(--muted); font-size:.85rem; }
+  a { color:var(--aksen); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Lontar Playground</h1>
+    <p class="sub">Tulis kode Lontar, lihat hasil kompilasinya. Semua berjalan di peramban Anda.</p>
+  </header>
+
+  <div class="bar">
+    <label>Contoh
+      <select id="contoh">
+        <option value="halo">halo</option>
+        <option value="faktorial">faktorial</option>
+        <option value="bentuk">bentuk</option>
+      </select>
+    </label>
+    <label>Target
+      <select id="target">
+        <option value="js">JavaScript</option>
+        <option value="py">Python</option>
+        <option value="c">C</option>
+      </select>
+    </label>
+    <button id="jalan" class="utama" type="button" disabled>Kompilasi &amp; jalankan</button>
+  </div>
+
+  <label for="sumber">Kode Lontar (Ctrl+Enter untuk menjalankan)</label>
+  <textarea id="sumber" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="status"></textarea>
+  <div id="status" role="status" aria-live="polite">Memuat kompiler...</div>
+
+  <div class="panel">
+    <section>
+      <h2 id="h-kode">Hasil kompilasi</h2>
+      <pre id="kode" tabindex="0" aria-labelledby="h-kode"></pre>
+    </section>
+    <section>
+      <h2 id="h-keluaran">Keluaran program</h2>
+      <pre id="keluaran" tabindex="0" aria-labelledby="h-keluaran"></pre>
+    </section>
+  </div>
+
+  <footer>Program dijalankan hanya untuk target JavaScript, di Web Worker dengan batas waktu 3 detik. Kode sumber: <a href="https://github.com/arlingkin/Lontar">arlingkin/Lontar</a>.</footer>
+</main>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>

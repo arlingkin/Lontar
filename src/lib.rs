@@ -10,6 +10,7 @@ pub mod parser;
 pub mod pemeriksa;
 pub mod py;
 pub mod tipe;
+pub mod wasm;
 
 pub const NAMA: &str = "Lontar";
 pub const VERSI: &str = env!("CARGO_PKG_VERSION");

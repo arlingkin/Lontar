@@ -1,0 +1,40 @@
+name: Playground Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "playground/**", "contoh/**", "Cargo.toml", "Cargo.lock", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pasang Rust stable + target wasm32
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown --no-self-update
+          rustup default stable
+      - name: Build WASM
+        run: cargo build --locked --release --lib --target wasm32-unknown-unknown
+      - name: Tes asap playground (Node)
+        run: node playground/uji.mjs target/wasm32-unknown-unknown/release/lontar.wasm contoh
+      - name: Rakit situs
+        run: playground/rakit.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
