@@ -1,0 +1,7 @@
+// Program paling sederhana: mencetak teks, angka, dan nilai bool.
+fn main() -> i32 {
+    cetak("halo, dunia")
+    cetak(6 * 7)
+    cetak(2 < 1)
+    0
+}

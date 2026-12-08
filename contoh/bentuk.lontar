@@ -1,0 +1,39 @@
+// struct, enum berdata, impl, dan match.
+struct Titik {
+    x: i32,
+    y: i32,
+}
+
+impl Titik {
+    fn baru(x: i32, y: i32) -> Titik {
+        Titik { x: x, y: y }
+    }
+
+    fn jumlah(self) -> i32 {
+        self.x + self.y
+    }
+}
+
+enum Bentuk {
+    Persegi(i32),
+    Kotak(i32, i32),
+    Kosong,
+}
+
+fn luas(b: Bentuk) -> i32 {
+    match b {
+        Bentuk::Persegi(s) => s * s,
+        Bentuk::Kotak(p, l) => p * l,
+        Bentuk::Kosong => 0,
+    }
+}
+
+fn main() -> i32 {
+    let t = Titik::baru(3, 4)
+    cetak(t.jumlah())
+    cetak(luas(Bentuk::Persegi(5)))
+    cetak(luas(Bentuk::Kotak(2, 6)))
+    cetak(luas(Bentuk::Kosong))
+    cetak("selesai")
+    0
+}

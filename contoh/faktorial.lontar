@@ -1,0 +1,26 @@
+// Rekursi, while, dan for: faktorial 1..=5, lalu jumlah 1..=10.
+fn faktorial(n: i32) -> i32 {
+    if n <= 1 {
+        1
+    } else {
+        n * faktorial(n - 1)
+    }
+}
+
+fn jumlah(batas: i32) -> i32 {
+    let mut total = 0
+    let mut i = 1
+    while i <= batas {
+        total = total + i
+        i = i + 1
+    }
+    total
+}
+
+fn main() -> i32 {
+    for k in 1..=5 {
+        cetak(faktorial(k))
+    }
+    cetak(jumlah(10))
+    0
+}

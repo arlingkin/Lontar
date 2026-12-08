@@ -77,6 +77,8 @@ echo 'main();' >> halo.js
 node halo.js
 ```
 
+Tiga program contoh siap pakai ada di folder `contoh/` (`halo`, `faktorial`, `bentuk`); keluarannya identik di ketiga target dan diuji otomatis di `tests/contoh.rs`.
+
 ## Opsi dan kode keluar
 
 ```
