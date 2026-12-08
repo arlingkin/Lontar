@@ -1,6 +1,6 @@
 # ROADMAP
 ## Status singkat
-M0-M7 selesai; M8 langkah 1 (CLI) dan langkah 2 (`cetak` untuk `i32`/`bool`/`str`, CI hijau pada 016fd89) selesai. Sisa M8: contoh program di `contoh/`.
+M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI hijau pada 18d9f31) selesai. Sisa: penutupan M8 dan proyek.
 **Tugas sesi berikutnya: lihat Berikutnya #1.**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
@@ -58,9 +58,11 @@ M0-M7 selesai; M8 langkah 1 (CLI) dan langkah 2 (`cetak` untuk `i32`/`bool`/`str
 - [x] 2026-12-06: M8 langkah 1: `src/kompilasi.rs` (`Target`, `Target::dari_nama`, `kompilasi(sumber, Target)`), `src/main.rs` (`lontar berkas [--target js|py|c]`, bawaan `js`; kesalahan kompilasi kode 1, argumen/berkas salah kode 2; tanpa argumen mencetak `salam()`), `tests/cli.rs`. 8 tes baru (4 unit, 4 integrasi); CI hijau pada 2069115 (Rust 1.75.0 dan stable).
 - [x] 2026-12-06: M8 langkah 2: fungsi bawaan `cetak(x)` untuk `i32`/`bool`/`str` (`src/pemeriksa.rs` menolak tipe lain, jumlah argumen salah, dan `fn cetak`; `src/ir.rs` `Panggil { fungsi: "cetak" }` bertipe `()`; JS `console.log`, Python `print`, C `printf`; `bool` tercetak `true`/`false` di ketiganya). 4 tes baru di `tests/cetak.rs` (eksekusi `node`, `python3`, `cc`, dan penolakan); CI hijau pada 016fd89 (Rust 1.75.0 dan stable).
 - [x] 2026-12-06: `USE.md` (panduan penggunaan lengkap) dan tautan dari `README.md`; hanya dokumen, kode tidak berubah.
+- [x] 2026-12-08: M8 langkah 3: `contoh/halo.lontar`, `contoh/faktorial.lontar`, `contoh/bentuk.lontar` dan `tests/contoh.rs` (tiap contoh dikompilasi ke js/py/c, dijalankan dengan `node`/`python3`/`cc`, keluaran harus sama dengan harapan); `README.md` dan `USE.md` menyebut contoh. 3 tes baru; fmt bersih, 0 warning; CI hijau pada 18d9f31 (Rust 1.75.0 dan stable).
 ## Berikutnya
-1. **M8 langkah 3: contoh program di `contoh/`.** Tujuan: 2-3 program Lontar (mis. `halo.lontar` dengan `cetak`, `faktorial.lontar`, satu dengan `struct`/`enum`/`match`) yang diuji CI. Berkas: `contoh/*.lontar`, `tests/contoh.rs` (kompilasi tiap contoh ke js/py/c, jalankan dengan `node`/`python3`/`cc` seperti `tests/cetak.rs`, bandingkan keluaran sama), `README.md` (daftar contoh dan cara pakai; contoh harus pernah dijalankan). Selesai bila: keluaran identik di tiga backend dan CI hijau. Awas: hanya `cetak` untuk `i32`/`bool`/`str`; `fn main` dipanggil lewat pembungkus tes (JS `main();`, Python `main()`, C `lontar_main()` di `int main`); kode Rust 1.75, fmt bersih, tanpa dependensi.
-2. Penutupan M8 dan proyek: playground (opsional, tanyakan pemilik), verifikasi semua milestone `[x]`, `SPEC.md`/`README.md`/`ROADMAP.md` konsisten, bump versi (dengan persetujuan), CI hijau.
+1. **Penutupan M8 dan proyek.** Tujuan: menutup M8 dan merapikan proyek. Berkas: `ROADMAP.md`, `SPEC.md`, `README.md`, `USE.md`, `Cargo.toml` (hanya bila disetujui). Langkah: (a) grep konsistensi (jumlah tes, SHA, nama berkas, tidak ada teks usang) di semua dokumen; (b) pastikan semua milestone M0-M8 `[x]` di Peta jalan; (c) tanyakan pemilik satu pertanyaan: playground dikerjakan atau dilewati, dan bump `version` (commit tersendiri + README/ROADMAP) disetujui atau tidak. Selesai bila: dokumen konsisten dan CI hijau; keputusan playground/versi tercatat di Keputusan desain. Awas: jangan bump versi atau menambah dependensi tanpa persetujuan eksplisit.
+2. Playground (opsional; hanya bila pemilik setuju): halaman statis yang memanggil kompiler (mis. lewat WASM), tanpa dependensi baru tanpa persetujuan.
+3. Perluas `cetak` ke `f64`/`char` setelah format seragam diputuskan (lihat Ide / Utang teknis).
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
