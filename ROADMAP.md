@@ -1,6 +1,6 @@
 # ROADMAP
 ## Status singkat
-M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), 3 (contoh di `contoh/`, CI hijau pada 18d9f31), dan playground WASM (CI hijau pada 9664e3e) selesai. Sisa: penutupan M8 dan proyek; Pages perlu diaktifkan manual oleh pemilik (lihat Ide / Utang).
+M0-M8 selesai: kompiler ke JS/Python/C, CLI, `cetak`, contoh, dan playground WASM; `version` 0.2.0 (CI hijau pada ccbbacc). Proyek ditutup; sisa: Pages perlu diaktifkan manual oleh pemilik (lihat Ide / Utang) dan perluasan opsional.
 **Tugas sesi berikutnya: lihat Berikutnya #1.**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
@@ -61,9 +61,9 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), 3 (contoh di `contoh/`, CI hijau
 - [x] 2026-12-06: `USE.md` (panduan penggunaan lengkap) dan tautan dari `README.md`; hanya dokumen, kode tidak berubah.
 - [x] 2026-12-08: M8 langkah 3: `contoh/halo.lontar`, `contoh/faktorial.lontar`, `contoh/bentuk.lontar` dan `tests/contoh.rs` (tiap contoh dikompilasi ke js/py/c, dijalankan dengan `node`/`python3`/`cc`, keluaran harus sama dengan harapan); `README.md` dan `USE.md` menyebut contoh. 3 tes baru; fmt bersih, 0 warning; CI hijau pada 18d9f31 (Rust 1.75.0 dan stable).
 - [x] 2026-12-08: playground WASM: `src/wasm.rs` (ekspor C-ABI `lontar_alokasi`/`lontar_kompilasi`/`lontar_bebas`, hasil `[status][panjang LE][teks]`), `[lib] crate-type = ["rlib", "cdylib"]` dan `[profile.release] opt-level = "s"` di `Cargo.toml`, `playground/` (`index.html`, `app.mjs`, `lontar.mjs`, `worker.mjs`, `uji.mjs`, `rakit.sh`), job CI `Playground (WASM)` (build wasm32 + tes asap Node dengan `.wasm` asli terhadap `contoh/`) dan `.github/workflows/pages.yml`. 5 tes unit baru (lib: 306); CI hijau pada 9664e3e (Rust 1.75.0, stable, dan Playground (WASM)). Deploy Pages belum jalan: Pages belum aktif di repo.
+- [x] 2026-12-08: penutupan M8 dan proyek: `version` 0.1.0 -> 0.2.0 (`Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `README.md`; disetujui pemilik); semua milestone M0-M8 `[x]`; dokumen diselaraskan. Tanpa perubahan perilaku; 306 tes unit + tes integrasi lulus; CI hijau pada ccbbacc (Rust 1.75.0, stable, Playground (WASM)).
 ## Berikutnya
-1. **Penutupan M8 dan proyek.** Tujuan: menutup M8 dan merapikan proyek. Berkas: `ROADMAP.md`, `SPEC.md`, `README.md`, `USE.md`, `Cargo.toml` (hanya bila disetujui). Langkah: (a) grep konsistensi (jumlah tes, SHA, nama berkas, tidak ada teks usang) di semua dokumen; (b) pastikan semua milestone M0-M8 `[x]` di Peta jalan; (c) tanyakan pemilik satu pertanyaan: bump `version` (commit tersendiri + README/ROADMAP) disetujui atau tidak. Selesai bila: dokumen konsisten dan CI hijau; keputusan versi tercatat di Keputusan desain. Awas: jangan bump versi atau menambah dependensi tanpa persetujuan eksplisit.
-2. Perluas `cetak` ke `f64`/`char` setelah format seragam diputuskan (lihat Ide / Utang teknis).
+1. Perluas `cetak` ke `f64`/`char` setelah format seragam diputuskan (lihat Ide / Utang teknis).
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
@@ -73,8 +73,8 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), 3 (contoh di `contoh/`, CI hijau
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
 - M6 `match` dan enum lengkap lintas pemeriksa, IR, dan JS.
 - M7 backend Python, lalu C (satu backend per sesi).
-- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), dan contoh program di `contoh/` yang diuji CI: selesai (CI hijau pada 18d9f31). Playground WASM selesai (CI hijau pada 9664e3e). Sisa: penutupan proyek.
-- Penutupan proyek (rapi): semua milestone `[x]`, README dan SPEC lengkap dan akurat, tidak ada catatan usang di ROADMAP, versi dinaikkan sesuai aturan, CI hijau.
+- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), dan contoh program di `contoh/` yang diuji CI: selesai (CI hijau pada 18d9f31). Playground WASM selesai (CI hijau pada 9664e3e); penutupan M8 dan proyek selesai (0.2.0, CI hijau pada ccbbacc).
+- Penutupan proyek (rapi; selesai, CI hijau pada ccbbacc): semua milestone `[x]`, README dan SPEC lengkap dan akurat, tidak ada catatan usang di ROADMAP, versi dinaikkan sesuai aturan, CI hijau.
 ## Ide / Utang teknis
 - `cetak` belum mendukung `f64` dan `char` (format `Float` dan pengodean `char` di C berbeda antar bahasa); putuskan format seragam sebelum menambahnya.
 - Pemeriksa: lengan `match` yang tak terjangkau belum dideteksi.
