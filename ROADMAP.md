@@ -1,6 +1,6 @@
 # ROADMAP
 ## Status singkat
-M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI hijau pada 18d9f31) selesai. Sisa: penutupan M8 dan proyek.
+M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), 3 (contoh di `contoh/`, CI hijau pada 18d9f31), dan playground WASM (CI hijau pada 9664e3e) selesai. Sisa: penutupan M8 dan proyek; Pages perlu diaktifkan manual oleh pemilik (lihat Ide / Utang).
 **Tugas sesi berikutnya: lihat Berikutnya #1.**
 ## Keputusan desain
 - Implementasi kompiler ditulis dalam Rust; bahasa Lontar mengambil sintaks yang familier dari Rust tanpa borrow checker dan lifetime.
@@ -14,6 +14,7 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI h
 - IR (diputuskan 2026-12-01): tiap node IR membawa `tipe` (`Ir { jenis, tipe }`) dan tanpa posisi, supaya backend tidak menghitung ulang tipe; `turunkan_ekspr` menghitung tipe dengan aturan `src/tipe.rs` dan `Lingkungan`, dan mengandaikan AST sudah lolos pemeriksa. Jenis yang belum dicakup ditolak dengan kesalahan berposisi.
 - Pemeriksa tipe melapor kesalahan pertama saja (`Result<_, Kesalahan>`); pelaporan banyak kesalahan menyusul.
 - Backend JS (diputuskan 2026-12-05): `Int` dan `Float` menjadi `number` JS (presisi bulat aman sampai 2^53 - 1); `/` pada `Int` memakai `Math.trunc(a / b)`; `==`/`!=` menjadi `===`/`!==`; `Str`/`Char` menjadi string JS; `()` menjadi `undefined`; blok/`if`/`match` yang dipakai sebagai nilai diturunkan ke pernyataan dengan variabel sementara (bukan IIFE, agar `return` tetap keluar dari fungsi).
+- Playground (diputuskan 2026-12-08, disetujui pemilik): dikerjakan tanpa dependensi baru. Kompiler dibangun sebagai `cdylib` ke `wasm32-unknown-unknown` dengan ekspor C-ABI manual di `src/wasm.rs` (tanpa `wasm-bindgen`); halaman statis di `playground/` (JS murni, ES module) dan program hasil JS dijalankan di Web Worker dengan batas 3 detik dan 1000 baris keluaran. Target py/c hanya ditampilkan, tidak dijalankan. Bump `version` belum disetujui: tetap 0.1.0.
 ## Selesai
 - [x] 2026-11-24: Membuat SPEC.md awal dan roadmap proyek.
 - [x] 2026-11-25: M0 kode: `Cargo.toml`, `src/lib.rs` (`salam()`), `src/main.rs`, `tests/dasar.rs`, `.gitignore`.
@@ -59,10 +60,10 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI h
 - [x] 2026-12-06: M8 langkah 2: fungsi bawaan `cetak(x)` untuk `i32`/`bool`/`str` (`src/pemeriksa.rs` menolak tipe lain, jumlah argumen salah, dan `fn cetak`; `src/ir.rs` `Panggil { fungsi: "cetak" }` bertipe `()`; JS `console.log`, Python `print`, C `printf`; `bool` tercetak `true`/`false` di ketiganya). 4 tes baru di `tests/cetak.rs` (eksekusi `node`, `python3`, `cc`, dan penolakan); CI hijau pada 016fd89 (Rust 1.75.0 dan stable).
 - [x] 2026-12-06: `USE.md` (panduan penggunaan lengkap) dan tautan dari `README.md`; hanya dokumen, kode tidak berubah.
 - [x] 2026-12-08: M8 langkah 3: `contoh/halo.lontar`, `contoh/faktorial.lontar`, `contoh/bentuk.lontar` dan `tests/contoh.rs` (tiap contoh dikompilasi ke js/py/c, dijalankan dengan `node`/`python3`/`cc`, keluaran harus sama dengan harapan); `README.md` dan `USE.md` menyebut contoh. 3 tes baru; fmt bersih, 0 warning; CI hijau pada 18d9f31 (Rust 1.75.0 dan stable).
+- [x] 2026-12-08: playground WASM: `src/wasm.rs` (ekspor C-ABI `lontar_alokasi`/`lontar_kompilasi`/`lontar_bebas`, hasil `[status][panjang LE][teks]`), `[lib] crate-type = ["rlib", "cdylib"]` dan `[profile.release] opt-level = "s"` di `Cargo.toml`, `playground/` (`index.html`, `app.mjs`, `lontar.mjs`, `worker.mjs`, `uji.mjs`, `rakit.sh`), job CI `Playground (WASM)` (build wasm32 + tes asap Node dengan `.wasm` asli terhadap `contoh/`) dan `.github/workflows/pages.yml`. 5 tes unit baru (lib: 306); CI hijau pada 9664e3e (Rust 1.75.0, stable, dan Playground (WASM)). Deploy Pages belum jalan: Pages belum aktif di repo.
 ## Berikutnya
-1. **Penutupan M8 dan proyek.** Tujuan: menutup M8 dan merapikan proyek. Berkas: `ROADMAP.md`, `SPEC.md`, `README.md`, `USE.md`, `Cargo.toml` (hanya bila disetujui). Langkah: (a) grep konsistensi (jumlah tes, SHA, nama berkas, tidak ada teks usang) di semua dokumen; (b) pastikan semua milestone M0-M8 `[x]` di Peta jalan; (c) tanyakan pemilik satu pertanyaan: playground dikerjakan atau dilewati, dan bump `version` (commit tersendiri + README/ROADMAP) disetujui atau tidak. Selesai bila: dokumen konsisten dan CI hijau; keputusan playground/versi tercatat di Keputusan desain. Awas: jangan bump versi atau menambah dependensi tanpa persetujuan eksplisit.
-2. Playground (opsional; hanya bila pemilik setuju): halaman statis yang memanggil kompiler (mis. lewat WASM), tanpa dependensi baru tanpa persetujuan.
-3. Perluas `cetak` ke `f64`/`char` setelah format seragam diputuskan (lihat Ide / Utang teknis).
+1. **Penutupan M8 dan proyek.** Tujuan: menutup M8 dan merapikan proyek. Berkas: `ROADMAP.md`, `SPEC.md`, `README.md`, `USE.md`, `Cargo.toml` (hanya bila disetujui). Langkah: (a) grep konsistensi (jumlah tes, SHA, nama berkas, tidak ada teks usang) di semua dokumen; (b) pastikan semua milestone M0-M8 `[x]` di Peta jalan; (c) tanyakan pemilik satu pertanyaan: bump `version` (commit tersendiri + README/ROADMAP) disetujui atau tidak. Selesai bila: dokumen konsisten dan CI hijau; keputusan versi tercatat di Keputusan desain. Awas: jangan bump versi atau menambah dependensi tanpa persetujuan eksplisit.
+2. Perluas `cetak` ke `f64`/`char` setelah format seragam diputuskan (lihat Ide / Utang teknis).
 
 ## Peta jalan sampai selesai
 - M3 selesai bila: `periksa_program` menerima program contoh valid dan menolak tiap kategori kesalahan (tipe tak sama, nama tak ada, argumen salah, penugasan ke non-`mut`, dst.) dengan pesan berposisi; ada tes per aturan; SPEC.md bagian Tipe lengkap. Langkah 4-7 selesai (CI hijau pada 1677bd7): kriteria terpenuhi untuk cakupan AST saat ini; pemeriksaan fitur M2b (string, `.`, literal struct, `match`) menyusul sebagai M3b setelah M2b.
@@ -72,7 +73,7 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI h
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
 - M6 `match` dan enum lengkap lintas pemeriksa, IR, dan JS.
 - M7 backend Python, lalu C (satu backend per sesi).
-- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), dan contoh program di `contoh/` yang diuji CI: selesai (CI hijau pada 18d9f31). Sisa: playground (opsional, menunggu keputusan pemilik) dan penutupan proyek.
+- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), dan contoh program di `contoh/` yang diuji CI: selesai (CI hijau pada 18d9f31). Playground WASM selesai (CI hijau pada 9664e3e). Sisa: penutupan proyek.
 - Penutupan proyek (rapi): semua milestone `[x]`, README dan SPEC lengkap dan akurat, tidak ada catatan usang di ROADMAP, versi dinaikkan sesuai aturan, CI hijau.
 ## Ide / Utang teknis
 - `cetak` belum mendukung `f64` dan `char` (format `Float` dan pengodean `char` di C berbeda antar bahasa); putuskan format seragam sebelum menambahnya.
@@ -87,3 +88,5 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI h
 - Tipe never belum ada: `return` bertipe `()` dan `berakhir_dengan_return` menambal kasus badan fungsi; `let x: i32 = if c { return 1 } else { 2 }` mungkin ditolak.
 - `==`/`!=` pada tipe pengguna lolos bila kedua sisi tipe sama (belum ada aturan `PartialEq`).
 - Urutan galat: tanda tangan semua `impl` dikumpulkan dan diperiksa sebelum badan fungsi tingkat atas, jadi galat tanda tangan metode dilaporkan lebih dulu daripada galat badan fungsi global.
+- Pages: aktifkan manual (Settings > Pages > Source: GitHub Actions), lalu jalankan ulang workflow `Playground Pages` (`workflow_dispatch`); token yang dipakai sesi tidak punya izin Pages (403). Run pertama gagal di langkah `deploy-pages` karena itu.
+- Playground belum diuji di peramban sungguhan (hanya tes asap Node untuk `lontar.mjs` dan `.wasm`); periksa `app.mjs`/`index.html` setelah Pages aktif (Web Worker bertipe module, tata letak ~375px).

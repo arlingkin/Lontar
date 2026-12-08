@@ -9,6 +9,7 @@ Panduan ini menjelaskan Lontar dipakai untuk apa, cara memakainya, dan batasanny
 - [Alur kerja: tulis, kompilasi, jalankan](#alur-kerja-tulis-kompilasi-jalankan)
 - [Opsi dan kode keluar](#opsi-dan-kode-keluar)
 - [Tur bahasa](#tur-bahasa)
+- [Playground di peramban](#playground-di-peramban)
 - [Fungsi bawaan `cetak`](#fungsi-bawaan-cetak)
 - [Pesan kesalahan](#pesan-kesalahan)
 - [Batasan saat ini](#batasan-saat-ini)
@@ -157,6 +158,12 @@ fn nilai_a(a: A) -> i32 {
 ```
 
 Pola yang didukung: bilangan (termasuk negatif), `true`/`false`, string, char, `_`, nama pengikat, dan `Tipe::Varian(pola, ..)` bersarang.
+
+## Playground di peramban
+
+Playground menjalankan kompiler Lontar (WASM) langsung di peramban: pilih contoh atau tulis kode, pilih target `js`/`py`/`c`, lalu tekan **Kompilasi & jalankan** (atau Ctrl+Enter). Hasil kompilasi tampil di panel kiri; untuk target `js`, programnya juga dijalankan dan keluaran `cetak` tampil di panel kanan. Program berjalan di Web Worker dan dihentikan setelah 3 detik atau 1000 baris keluaran, jadi `while` tanpa akhir tidak membekukan halaman. Target `py` dan `c` hanya dikompilasi, tidak dijalankan.
+
+Untuk menjalankan lokal: `rustup target add wasm32-unknown-unknown`, `cargo build --release --lib --target wasm32-unknown-unknown`, `playground/rakit.sh`, lalu `python3 -m http.server -d _site`. Membuka `index.html` lewat `file://` tidak bisa karena peramban memblokir `fetch` untuk `.wasm`.
 
 ## Fungsi bawaan `cetak`
 

@@ -146,8 +146,11 @@ Backend awal akan dipilih setelah bentuk IR ditetapkan. JavaScript merupakan bac
 ## Pustaka standar mini (M8 langkah 2, diimplementasi)
 `cetak(x)`: fungsi bawaan, satu argumen bertipe `i32`, `bool`, atau `str`; mencetak satu baris dan bernilai `()`. Tipe lain atau jumlah argumen salah = kesalahan berposisi; mendefinisikan `fn cetak` ditolak (`'cetak' adalah fungsi bawaan`). Di IR berupa `Panggil { fungsi: "cetak" }` bertipe `()`. Keluaran sama di semua backend: `true`/`false` untuk `bool`. JS `console.log`, Python `print` (bool lewat `"true"`/`"false"`), C `printf`. `f64` dan `char` belum didukung (format antar bahasa berbeda).
 
+## Playground WASM (diimplementasi)
+`src/wasm.rs` mengekspor C-ABI untuk `wasm32-unknown-unknown` (tanpa dependensi): `lontar_alokasi(n) -> ptr`, `lontar_kompilasi(ptr, n, kode_target) -> ptr` (0 = js, 1 = py, 2 = c), `lontar_bebas(ptr, n)`. Hasil = `[status u8][panjang u32 LE][teks UTF-8]`; status 0 = kode hasil, 1 = pesan kesalahan (format `Kesalahan`, atau target/UTF-8 tidak valid). Pemanggil membebaskan masukan dan hasil dengan `lontar_bebas` (ukuran hasil = 5 + panjang). `playground/lontar.mjs` memuat modul dan menjalankan JS hasil kompilasi (`cetak` ditangkap, batas 1000 baris); `playground/worker.mjs` menjalankannya di Web Worker.
+
 ## Verifikasi
-Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable. Fitur dianggap selesai setelah CI hijau.
+Tes tiap tahap dijalankan oleh CI GitHub Actions (`.github/workflows/ci.yml`) pada setiap push ke `main`: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable, ditambah job `Playground (WASM)` (build `wasm32-unknown-unknown` dan `playground/uji.mjs` dengan `node`). Fitur dianggap selesai setelah CI hijau.
 
 ## Di luar cakupan fondasi
 Self-hosting, borrow checker, lifetime, dan pustaka standar luas tidak termasuk tahap awal.

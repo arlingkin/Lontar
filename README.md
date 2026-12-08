@@ -42,6 +42,7 @@ Prasyarat: Rust (diuji di 1.75.0 dan stable).
 | `cargo run -- berkas.lontar --target py` | Mengompilasi `berkas.lontar` ke `js` (bawaan), `py`, atau `c` di stdout; kesalahan ke stderr (kode keluar 1; argumen salah atau berkas tak terbaca: 2) |
 | `cargo test` | Menjalankan seluruh tes |
 | `cargo fmt --check` | Memeriksa format (juga diperiksa CI) |
+| `cargo build --release --lib --target wasm32-unknown-unknown` lalu `playground/rakit.sh` | Membangun playground ke `_site/` (butuh `rustup target add wasm32-unknown-unknown`); sajikan dengan server statis apa pun, mis. `python3 -m http.server -d _site` |
 
 Saat ini Lontar dipakai sebagai pustaka Rust. Tambahkan di `Cargo.toml` proyekmu:
 
@@ -85,6 +86,8 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `src/py.rs` | `ke_py` | M7 langkah 1: backend Python 3 lengkap (`ke_py(&ProgramIr)`) untuk fungsi, ekspresi, kontrol alur, `struct` (`dict`), `enum` (`tuple` bertag), `match`, dan `impl`. |
 | `src/c.rs` | `ke_c` | M7 langkah 2: backend C99 lengkap (`ke_c(&ProgramIr)`) untuk fungsi, ekspresi, kontrol alur, `struct`, `enum` (tagged union), `match`, dan `impl`. |
 | `src/kompilasi.rs` | `Target`, `kompilasi` | M8 langkah 1: alur sumber -> lexer -> parser -> pemeriksa -> IR -> backend (`kompilasi(sumber, Target)`). |
+| `src/wasm.rs` | `kompilasi_berbungkus` | Jembatan WASM untuk playground: ekspor C-ABI `lontar_alokasi`, `lontar_kompilasi`, `lontar_bebas` (tanpa `wasm-bindgen`); hasil `[status u8][panjang u32 LE][teks]`. |
+| `playground/` | situs statis | `index.html` + `app.mjs` (UI), `lontar.mjs` (pemuat WASM dan penjalan JS), `worker.mjs` (menjalankan program di Web Worker, batas 3 detik), `uji.mjs` (tes asap Node, dijalankan CI), `rakit.sh` (merakit `_site/`). |
 | `src/tipe.rs` | `Tipe`, `tipe_biner`, `tipe_negasi`, `tipe_tidak` | M3: tipe dasar (`Int`, `Float`, `Bool`, `str`, `char`, `()`) dan tipe pengguna (`Nama`), pemetaan nama tipe dasar, dan aturan tipe untuk operator. Murni, tanpa posisi; dipakai `src/pemeriksa.rs`. |
 | `src/pemeriksa.rs` | `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` | M3 langkah 4-7 dan M3b langkah 1-3: lingkup nama, tabel fungsi, tabel metode, tabel tipe pengguna, medan `struct`, dan varian `enum`, dan pemeriksaan literal (termasuk string/char), nama, operator, akses `a.b`, literal struct, jalur `E::A`, `match` (pola, pengikat, kelengkapan), panggilan metode dan fungsi terkait (`self`), blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, serta fungsi tingkat atas, `struct`, `enum`, dan `impl` (nama unik, medan/varian unik, tipe dikenal), dengan kesalahan berposisi. |
 | `src/parser.rs` | `parse_ekspr`, `parse_program`, `Ekspr`, `JenisEkspr`, `Posisi`, `NamaTipe`, `Pernyataan`, `Blok`, `Param`, `Fungsi`, `Medan`, `Struktur`, `Varian`, `Enumerasi`, `Pola`, `JenisPola`, `Lengan`, `Impl`, `Program`, `Op` | Mengubah token menjadi AST; tiap `Ekspr`, deklarasi, dan `NamaTipe` membawa `Posisi` (baris:kolom token pertamanya). `parse_ekspr` mengurai satu ekspresi; `parse_program` mengurai deretan `fn`, `struct`, `enum`, dan `impl` tingkat atas. |
@@ -95,8 +98,9 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `contoh/*.lontar` | program contoh | `halo` (`cetak`), `faktorial` (rekursi, `while`, `for`), `bentuk` (`struct`, `enum`, `impl`, `match`). Kompilasi dengan `cargo run -- contoh/halo.lontar --target py`. |
 | `tests/contoh.rs` | tes integrasi | Mengompilasi tiap contoh ke js/py/c, menjalankannya (`node`, `python3`, `cc`), dan memastikan keluaran sama di ketiganya. |
 | `icon.png` | | Ikon proyek (512x512): daun lontar tersenyum dengan lubang tali sebagai mata, diapit `{ }`. Tampil di bagian atas README. |
-| `Cargo.toml`, `Cargo.lock` | | Konfigurasi proyek (edition 2021, tanpa dependensi). |
-| `.github/workflows/ci.yml` | | CI GitHub Actions: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable, dijalankan setiap push ke `main` dan pada PR. |
+| `Cargo.toml`, `Cargo.lock` | | Konfigurasi proyek (edition 2021, tanpa dependensi; `crate-type` rlib + cdylib untuk WASM). |
+| `.github/workflows/ci.yml` | | CI GitHub Actions: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable, dijalankan setiap push ke `main` dan pada PR; job `Playground (WASM)` membangun `lontar.wasm` dan menjalankan tes asap Node. |
+| `.github/workflows/pages.yml` | | Membangun dan men-deploy playground ke GitHub Pages pada push ke `main` (butuh Pages aktif dengan Source: GitHub Actions). |
 
  
  <h1 align="center">Presedensi operator (rendah ke tinggi)</h1>
