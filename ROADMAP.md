@@ -72,7 +72,7 @@ M0-M7 selesai; M8 langkah 1 (CLI), 2 (`cetak`), dan 3 (contoh di `contoh/`, CI h
 - M5 backend JavaScript: `ke_js(&Ir) -> String`; selesai bila tes snapshot lulus dan satu tes menjalankan hasilnya dengan `node` (tersedia di runner CI).
 - M6 `match` dan enum lengkap lintas pemeriksa, IR, dan JS.
 - M7 backend Python, lalu C (satu backend per sesi).
-- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), playground, contoh program di `contoh/` yang diuji CI.
+- M8 CLI (`lontar berkas.lontar --target js|py|c`), stdlib mini (cetak), dan contoh program di `contoh/` yang diuji CI: selesai (CI hijau pada 18d9f31). Sisa: playground (opsional, menunggu keputusan pemilik) dan penutupan proyek.
 - Penutupan proyek (rapi): semua milestone `[x]`, README dan SPEC lengkap dan akurat, tidak ada catatan usang di ROADMAP, versi dinaikkan sesuai aturan, CI hijau.
 ## Ide / Utang teknis
 - `cetak` belum mendukung `f64` dan `char` (format `Float` dan pengodean `char` di C berbeda antar bahasa); putuskan format seragam sebelum menambahnya.
