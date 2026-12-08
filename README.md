@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.png" alt="Ikon Lontar: daun lontar tersenyum diapit kurung kurawal" width="160">
+  <img src="icon.png" alt="Ikon Lontar: roda gigi lime dengan koin berisi kurung kurawal" width="160">
 </p>
 
 <h1 align="center">Lontar</h1>
@@ -87,7 +87,7 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `src/c.rs` | `ke_c` | M7 langkah 2: backend C99 lengkap (`ke_c(&ProgramIr)`) untuk fungsi, ekspresi, kontrol alur, `struct`, `enum` (tagged union), `match`, dan `impl`. |
 | `src/kompilasi.rs` | `Target`, `kompilasi` | M8 langkah 1: alur sumber -> lexer -> parser -> pemeriksa -> IR -> backend (`kompilasi(sumber, Target)`). |
 | `src/wasm.rs` | `kompilasi_berbungkus` | Jembatan WASM untuk playground: ekspor C-ABI `lontar_alokasi`, `lontar_kompilasi`, `lontar_bebas` (tanpa `wasm-bindgen`); hasil `[status u8][panjang u32 LE][teks]`. |
-| `playground/` | situs statis | `index.html` + `app.mjs` (UI, tema hijau tua dari logo, 12 contoh dikelompokkan), `logo.png` + `favicon.png` (salinan `icon.png`), `lontar.mjs` (pemuat WASM dan penjalan JS), `worker.mjs` (menjalankan program di Web Worker, batas 3 detik), `uji.mjs` (tes asap Node, dijalankan CI), `rakit.sh` (merakit `_site/`). |
+| `playground/` | situs statis | `index.html` + `app.mjs` (UI, tema teal + lime dari logo, 12 contoh dikelompokkan), `logo.png` (192px) + `favicon.png` (64px) (diturunkan dari `icon.png`), `lontar.mjs` (pemuat WASM dan penjalan JS), `worker.mjs` (menjalankan program di Web Worker, batas 3 detik), `uji.mjs` (tes asap Node, dijalankan CI), `rakit.sh` (merakit `_site/`). |
 | `src/tipe.rs` | `Tipe`, `tipe_biner`, `tipe_negasi`, `tipe_tidak` | M3: tipe dasar (`Int`, `Float`, `Bool`, `str`, `char`, `()`) dan tipe pengguna (`Nama`), pemetaan nama tipe dasar, dan aturan tipe untuk operator. Murni, tanpa posisi; dipakai `src/pemeriksa.rs`. |
 | `src/pemeriksa.rs` | `Lingkungan`, `periksa_ekspr`, `periksa_blok`, `periksa_program` | M3 langkah 4-7 dan M3b langkah 1-3: lingkup nama, tabel fungsi, tabel metode, tabel tipe pengguna, medan `struct`, dan varian `enum`, dan pemeriksaan literal (termasuk string/char), nama, operator, akses `a.b`, literal struct, jalur `E::A`, `match` (pola, pengikat, kelengkapan), panggilan metode dan fungsi terkait (`self`), blok, `let`, `if`/`else`, `while`, `for`, rentang, penugasan, panggilan, `return`, serta fungsi tingkat atas, `struct`, `enum`, dan `impl` (nama unik, medan/varian unik, tipe dikenal), dengan kesalahan berposisi. |
 | `src/parser.rs` | `parse_ekspr`, `parse_program`, `Ekspr`, `JenisEkspr`, `Posisi`, `NamaTipe`, `Pernyataan`, `Blok`, `Param`, `Fungsi`, `Medan`, `Struktur`, `Varian`, `Enumerasi`, `Pola`, `JenisPola`, `Lengan`, `Impl`, `Program`, `Op` | Mengubah token menjadi AST; tiap `Ekspr`, deklarasi, dan `NamaTipe` membawa `Posisi` (baris:kolom token pertamanya). `parse_ekspr` mengurai satu ekspresi; `parse_program` mengurai deretan `fn`, `struct`, `enum`, dan `impl` tingkat atas. |
@@ -97,7 +97,8 @@ kesalahan di baris 1, kolom 7: diharapkan nama parameter, ditemukan '{'
 | `tests/cetak.rs` | tes integrasi | `cetak` di tiga backend (dijalankan dengan `node`, `python3`, `cc`) dan penolakannya. |
 | `contoh/*.lontar` | program contoh | 12 contoh: `halo`, `faktorial`, `fibonacci`, `fizzbuzz`, `prima`, `fpb`, `kolatz`, `akar`, `segitiga` (kontrol alur, rekursi, aritmetika bulat), serta `bentuk`, `kalkulator`, `lampu` (`struct`, `enum` berdata, `impl`, `match`). Kompilasi dengan `cargo run -- contoh/halo.lontar --target py`. |
 | `tests/contoh.rs` | tes integrasi | Mengompilasi tiap contoh ke js/py/c, menjalankannya (`node`, `python3`, `cc`), dan memastikan keluaran sama di ketiganya. |
-| `icon.png` | | Ikon proyek (512x512): daun lontar tersenyum dengan lubang tali sebagai mata, diapit `{ }`. Tampil di bagian atas README. |
+| `icon.svg` | | Sumber ikon (vektor); `icon.png` dirender darinya (Chromium, latar transparan). |
+| `icon.png` | | Ikon proyek (512x512): roda gigi lime di atas latar teal, dengan koin berisi `{ }` di tengah. Sumbernya `icon.svg`. Tampil di bagian atas README. |
 | `Cargo.toml`, `Cargo.lock` | | Konfigurasi proyek (edition 2021, tanpa dependensi; `crate-type` rlib + cdylib untuk WASM). |
 | `.github/workflows/ci.yml` | | CI GitHub Actions: `cargo fmt --check`, `cargo build`, `cargo test` pada Rust 1.75.0 dan stable, dijalankan setiap push ke `main` dan pada PR; job `Playground (WASM)` membangun `lontar.wasm` dan menjalankan tes asap Node. |
 | `.github/workflows/pages.yml` | | Membangun dan men-deploy playground ke GitHub Pages pada push ke `main` (butuh Pages aktif dengan Source: GitHub Actions). |

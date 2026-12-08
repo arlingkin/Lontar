@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Lontar: roda gigi lime dengan koin berisi kurung kurawal</title>
+  <defs>
+    <linearGradient id="latar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17595b"/><stop offset="1" stop-color="#082a2d"/></linearGradient>
+    <linearGradient id="gigi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d2f870"/><stop offset="1" stop-color="#8fd11f"/></linearGradient>
+    <linearGradient id="koin" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eefba3"/><stop offset="1" stop-color="#b4e63a"/></linearGradient>
+    <radialGradient id="cekung" cx=".5" cy=".5" r=".5"><stop offset="0.8" stop-color="#0a3135"/><stop offset="1" stop-color="#06201f"/></radialGradient>
+  </defs>
+  <rect x="4" y="4" width="504" height="504" rx="112" fill="url(#latar)"/>
+  <rect x="12" y="12" width="488" height="488" rx="104" fill="none" stroke="#b4e63a" stroke-opacity=".22" stroke-width="2"/>
+  <path d="M229.7,90.1 L236.5,61.0 L275.5,61.0 L282.3,90.1 L316.2,99.2 L336.7,77.4 L370.4,96.8 L361.7,125.4 L386.6,150.3 L415.2,141.6 L434.6,175.3 L412.8,195.8 L421.9,229.7 L451.0,236.5 L451.0,275.5 L421.9,282.3 L412.8,316.2 L434.6,336.7 L415.2,370.4 L386.6,361.7 L361.7,386.6 L370.4,415.2 L336.7,434.6 L316.2,412.8 L282.3,421.9 L275.5,451.0 L236.5,451.0 L229.7,421.9 L195.8,412.8 L175.3,434.6 L141.6,415.2 L150.3,386.6 L125.4,361.7 L96.8,370.4 L77.4,336.7 L99.2,316.2 L90.1,282.3 L61.0,275.5 L61.0,236.5 L90.1,229.7 L99.2,195.8 L77.4,175.3 L96.8,141.6 L125.4,150.3 L150.3,125.4 L141.6,96.8 L175.3,77.4 L195.8,99.2 Z" fill="url(#gigi)" stroke="#a9e02b" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="256" cy="256" r="124" fill="url(#cekung)"/>
+  <circle cx="391.8" cy="312.3" r="8" fill="#0a3135"/><circle cx="312.3" cy="391.8" r="8" fill="#0a3135"/><circle cx="199.7" cy="391.8" r="8" fill="#0a3135"/><circle cx="120.2" cy="312.3" r="8" fill="#0a3135"/><circle cx="120.2" cy="199.7" r="8" fill="#0a3135"/><circle cx="199.7" cy="120.2" r="8" fill="#0a3135"/><circle cx="312.3" cy="120.2" r="8" fill="#0a3135"/><circle cx="391.8" cy="199.7" r="8" fill="#0a3135"/>
+  <circle cx="256" cy="256" r="98" fill="#8fd11f"/>
+  <circle cx="256" cy="256" r="92" fill="url(#koin)"/>
+  <circle cx="256" cy="256" r="80" fill="none" stroke="#8fd11f" stroke-width="3" stroke-dasharray="3 6" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="70" fill="none" stroke="#8fd11f" stroke-width="2" stroke-opacity=".7"/>
+  <path d="M236,204 C222,204 222,214 222,228 L222,240 C222,250 214,256 204,256 C214,256 222,262 222,272 L222,284 C222,298 222,308 236,308" transform="translate(256 256) scale(1.15) translate(-256 -256)" fill="none" stroke="#0a3135" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M236,204 C222,204 222,214 222,228 L222,240 C222,250 214,256 204,256 C214,256 222,262 222,272 L222,284 C222,298 222,308 236,308" transform="translate(256 256) scale(1.15) translate(-256 -256) translate(512,0) scale(-1,1)" fill="none" stroke="#0a3135" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
