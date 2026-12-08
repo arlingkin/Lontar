@@ -78,7 +78,7 @@ echo 'main();' >> halo.js
 node halo.js
 ```
 
-Tiga program contoh siap pakai ada di folder `contoh/` (`halo`, `faktorial`, `bentuk`); keluarannya identik di ketiga target dan diuji otomatis di `tests/contoh.rs`.
+Dua belas program contoh siap pakai ada di folder `contoh/` (`halo`, `faktorial`, `fibonacci`, `fizzbuzz`, `prima`, `fpb`, `kolatz`, `akar`, `segitiga`, `bentuk`, `kalkulator`, `lampu`); keluarannya identik di ketiga target dan diuji otomatis di `tests/contoh.rs`.
 
 ## Opsi dan kode keluar
 
@@ -161,7 +161,7 @@ Pola yang didukung: bilangan (termasuk negatif), `true`/`false`, string, char, `
 
 ## Playground di peramban
 
-Playground menjalankan kompiler Lontar (WASM) langsung di peramban: pilih contoh atau tulis kode, pilih target `js`/`py`/`c`, lalu tekan **Kompilasi & jalankan** (atau Ctrl+Enter). Hasil kompilasi tampil di panel kiri; untuk target `js`, programnya juga dijalankan dan keluaran `cetak` tampil di panel kanan. Program berjalan di Web Worker dan dihentikan setelah 3 detik atau 1000 baris keluaran, jadi `while` tanpa akhir tidak membekukan halaman. Target `py` dan `c` hanya dikompilasi, tidak dijalankan.
+Playground menjalankan kompiler Lontar (WASM) langsung di peramban: pilih salah satu dari 12 contoh (dikelompokkan: Dasar, Matematika, Tipe data; deskripsi singkat diambil dari komentar pertama contoh) atau tulis kode, pilih target `js`/`py`/`c`, lalu tekan **Kompilasi & jalankan** (atau Ctrl+Enter). Hasil kompilasi tampil di panel kiri; untuk target `js`, programnya juga dijalankan dan keluaran `cetak` tampil di panel kanan. Program berjalan di Web Worker dan dihentikan setelah 3 detik atau 1000 baris keluaran, jadi `while` tanpa akhir tidak membekukan halaman. Target `py` dan `c` hanya dikompilasi, tidak dijalankan.
 
 Untuk menjalankan lokal: `rustup target add wasm32-unknown-unknown`, `cargo build --release --lib --target wasm32-unknown-unknown`, `playground/rakit.sh`, lalu `python3 -m http.server -d _site`. Membuka `index.html` lewat `file://` tidak bisa karena peramban memblokir `fetch` untuk `.wasm`.
 

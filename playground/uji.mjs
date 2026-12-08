@@ -26,6 +26,14 @@ for (const nama of readdirSync(folderContoh).filter((n) => n.endsWith(".lontar")
   }
 }
 
+// Setiap contoh harus berjalan di JS tanpa galat dan menghasilkan keluaran.
+for (const nama of readdirSync(folderContoh).filter((n) => n.endsWith(".lontar"))) {
+  const r = kompilasi(readFileSync(join(folderContoh, nama), "utf8"), "js");
+  const jalan = jalankanJs(r.teks);
+  assert.equal(jalan.galat, null, `${nama}: ${jalan.galat}`);
+  assert.ok(jalan.keluaran.length > 0, `${nama}: tanpa keluaran`);
+}
+
 const salah = kompilasi("fn main() -> i32 { @ }", "js");
 assert.equal(salah.ok, false);
 assert.match(salah.teks, /^kesalahan di baris 1, kolom \d+:/);

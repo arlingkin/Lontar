@@ -1,0 +1,46 @@
+// Mesin keadaan lampu lalu lintas: enum tanpa data, impl, dan match yang mengembalikan str.
+enum Lampu {
+    Merah,
+    Hijau,
+    Kuning,
+}
+
+impl Lampu {
+    fn berikutnya(self) -> Lampu {
+        match self {
+            Lampu::Merah => Lampu::Hijau,
+            Lampu::Hijau => Lampu::Kuning,
+            Lampu::Kuning => Lampu::Merah,
+        }
+    }
+
+    fn durasi(self) -> i32 {
+        match self {
+            Lampu::Merah => 30,
+            Lampu::Hijau => 25,
+            Lampu::Kuning => 5,
+        }
+    }
+
+    fn nama(self) -> str {
+        match self {
+            Lampu::Merah => "merah",
+            Lampu::Hijau => "hijau",
+            Lampu::Kuning => "kuning",
+        }
+    }
+}
+
+fn main() -> i32 {
+    let mut lampu = Lampu::Merah
+    let mut total = 0
+    for putaran in 1..=6 {
+        cetak(lampu.nama())
+        cetak(lampu.durasi())
+        total = total + lampu.durasi()
+        lampu = lampu.berikutnya()
+    }
+    cetak("total detik:")
+    cetak(total)
+    0
+}

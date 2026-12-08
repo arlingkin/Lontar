@@ -1,0 +1,20 @@
+// FPB dengan algoritma Euclid (rekursi) dan KPK dari FPB.
+fn fpb(a: i32, b: i32) -> i32 {
+    if b == 0 {
+        a
+    } else {
+        fpb(b, a % b)
+    }
+}
+
+fn kpk(a: i32, b: i32) -> i32 {
+    a / fpb(a, b) * b
+}
+
+fn main() -> i32 {
+    cetak(fpb(48, 18))
+    cetak(fpb(17, 5))
+    cetak(kpk(4, 6))
+    cetak(kpk(21, 6))
+    0
+}

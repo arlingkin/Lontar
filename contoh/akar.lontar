@@ -1,0 +1,36 @@
+// Akar kuadrat bulat dengan pencarian biner, dan pangkat dengan rekursi cepat.
+fn akar_bulat(n: i32) -> i32 {
+    let mut rendah = 0
+    let mut tinggi = n
+    while rendah < tinggi {
+        let tengah = (rendah + tinggi + 1) / 2
+        if tengah * tengah <= n {
+            rendah = tengah
+        } else {
+            tinggi = tengah - 1
+        }
+    }
+    rendah
+}
+
+fn pangkat(dasar: i32, eksp: i32) -> i32 {
+    if eksp == 0 {
+        return 1
+    }
+    let setengah = pangkat(dasar, eksp / 2)
+    if eksp % 2 == 0 {
+        setengah * setengah
+    } else {
+        setengah * setengah * dasar
+    }
+}
+
+fn main() -> i32 {
+    cetak(akar_bulat(0))
+    cetak(akar_bulat(15))
+    cetak(akar_bulat(16))
+    cetak(akar_bulat(1000))
+    cetak(pangkat(2, 10))
+    cetak(pangkat(3, 5))
+    0
+}

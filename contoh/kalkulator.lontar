@@ -1,0 +1,51 @@
+// Kalkulator kecil: enum berdata + match. Pembagian dengan nol ditangani lewat enum Hasil.
+enum Operasi {
+    Tambah(i32, i32),
+    Kurang(i32, i32),
+    Kali(i32, i32),
+    Bagi(i32, i32),
+}
+
+enum Hasil {
+    Nilai(i32),
+    Galat,
+}
+
+fn hitung(op: Operasi) -> Hasil {
+    match op {
+        Operasi::Tambah(a, b) => Hasil::Nilai(a + b),
+        Operasi::Kurang(a, b) => Hasil::Nilai(a - b),
+        Operasi::Kali(a, b) => Hasil::Nilai(a * b),
+        Operasi::Bagi(a, b) => {
+            if b == 0 {
+                Hasil::Galat
+            } else {
+                Hasil::Nilai(a / b)
+            }
+        }
+    }
+}
+
+fn tampil(h: Hasil) -> i32 {
+    match h {
+        Hasil::Nilai(n) => {
+            cetak(n)
+            0
+        }
+        Hasil::Galat => {
+            cetak("galat: dibagi nol")
+            1
+        }
+    }
+}
+
+fn main() -> i32 {
+    let a = tampil(hitung(Operasi::Tambah(2, 3)))
+    let b = tampil(hitung(Operasi::Kurang(2, 9)))
+    let c = tampil(hitung(Operasi::Kali(6, 7)))
+    let d = tampil(hitung(Operasi::Bagi(20, 4)))
+    let e = tampil(hitung(Operasi::Bagi(1, 0)))
+    cetak("galat total:")
+    cetak(a + b + c + d + e)
+    0
+}

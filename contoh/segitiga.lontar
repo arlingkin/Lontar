@@ -1,0 +1,32 @@
+// Rekursi yang mencetak naik (1..5), lalu bilangan segitiga (1, 3, 6, ...) dari perulangan while bersarang.
+fn baris(n: i32) -> i32 {
+    if n == 0 {
+        return 0
+    }
+    baris(n - 1)
+    cetak(n)
+    0
+}
+
+fn tangga(tinggi: i32) -> i32 {
+    let mut kolom = 1
+    while kolom <= tinggi {
+        let mut jumlah = 0
+        let mut j = 1
+        while j <= kolom {
+            jumlah = jumlah + j
+            j = j + 1
+        }
+        cetak(jumlah)
+        kolom = kolom + 1
+    }
+    0
+}
+
+fn main() -> i32 {
+    cetak("naik 1..5:")
+    baris(5)
+    cetak("bilangan segitiga:")
+    tangga(6)
+    0
+}

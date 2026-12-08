@@ -7,7 +7,7 @@ const BATAS_WAKTU_MS = 3000;
 const el = (id) => document.getElementById(id);
 const ui = {
   contoh: el("contoh"), target: el("target"), jalan: el("jalan"),
-  sumber: el("sumber"), status: el("status"), kode: el("kode"), keluaran: el("keluaran"),
+  sumber: el("sumber"), deskripsi: el("deskripsi"), status: el("status"), kode: el("kode"), keluaran: el("keluaran"),
 };
 let kompiler = null;
 
@@ -72,9 +72,16 @@ async function kompilasiLalu() {
   }
 }
 
+/** Baris komentar `//` pertama contoh dipakai sebagai deskripsi; kosong bila tidak ada. */
+function deskripsiContoh(sumber) {
+  const baris = sumber.split("\n", 1)[0];
+  return baris.startsWith("//") ? baris.slice(2).trim() : "";
+}
+
 async function muatContoh(nama) {
   try {
     ui.sumber.value = await ambilTeks(`contoh/${encodeURIComponent(nama)}.lontar`);
+    ui.deskripsi.textContent = deskripsiContoh(ui.sumber.value);
   } catch (err) {
     ui.status.textContent = err.message;
   }

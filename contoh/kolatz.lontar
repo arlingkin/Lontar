@@ -1,0 +1,21 @@
+// Dugaan Collatz: berapa langkah sampai 1? Untuk 27 butuh 111 langkah.
+fn langkah(awal: i32) -> i32 {
+    let mut n = awal
+    let mut hitung = 0
+    while n != 1 {
+        if n % 2 == 0 {
+            n = n / 2
+        } else {
+            n = 3 * n + 1
+        }
+        hitung = hitung + 1
+    }
+    hitung
+}
+
+fn main() -> i32 {
+    cetak(langkah(6))
+    cetak(langkah(7))
+    cetak(langkah(27))
+    0
+}

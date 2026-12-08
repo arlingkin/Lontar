@@ -8,10 +8,34 @@ use std::process::Command;
 const MAIN_C: &str = "\nint main(void) { lontar_main(); return 0; }\n";
 
 /// (nama berkas, keluaran yang diharapkan di semua backend)
-const CONTOH: [(&str, &str); 3] = [
+const CONTOH: [(&str, &str); 12] = [
     ("halo", "halo, dunia\n42\nfalse\n"),
     ("faktorial", "1\n2\n6\n24\n120\n55\n"),
     ("bentuk", "7\n25\n12\n0\nselesai\n"),
+    ("fibonacci", "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n55\ntrue\n"),
+    (
+        "fizzbuzz",
+        "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
+    ),
+    (
+        "prima",
+        "2\n3\n5\n7\n11\n13\n17\n19\n23\n29\njumlah prima:\n10\n",
+    ),
+    ("fpb", "6\n1\n12\n42\n"),
+    ("kolatz", "8\n16\n111\n"),
+    ("akar", "0\n3\n4\n31\n1024\n243\n"),
+    (
+        "kalkulator",
+        "5\n-7\n42\n5\ngalat: dibagi nol\ngalat total:\n1\n",
+    ),
+    (
+        "lampu",
+        "merah\n30\nhijau\n25\nkuning\n5\nmerah\n30\nhijau\n25\nkuning\n5\ntotal detik:\n120\n",
+    ),
+    (
+        "segitiga",
+        "naik 1..5:\n1\n2\n3\n4\n5\nbilangan segitiga:\n1\n3\n6\n10\n15\n21\n",
+    ),
 ];
 
 fn baca(nama: &str) -> String {

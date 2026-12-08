@@ -1,0 +1,15 @@
+// FizzBuzz klasik: kelipatan 3 = Fizz, kelipatan 5 = Buzz, keduanya = FizzBuzz.
+fn main() -> i32 {
+    for i in 1..=15 {
+        if i % 15 == 0 {
+            cetak("FizzBuzz")
+        } else if i % 3 == 0 {
+            cetak("Fizz")
+        } else if i % 5 == 0 {
+            cetak("Buzz")
+        } else {
+            cetak(i)
+        }
+    }
+    0
+}
