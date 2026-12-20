@@ -55,12 +55,13 @@ fn simpan(nama: &str, isi: &str) -> String {
 }
 
 /// Kompilasi `sumber` ke `target`, jalankan dengan runtime-nya, dan cocokkan keluaran.
-/// Dilewati (dengan pesan) bila runtime tidak ada.
-fn uji_keluaran(sumber: &str, target: Target, harapan: &str) {
+/// Dilewati (dengan pesan) bila runtime tidak ada. `etiket` membuat nama berkas sementara unik per
+/// tes, karena tes berjalan paralel dalam satu proses.
+fn uji_keluaran(etiket: &str, sumber: &str, target: Target, harapan: &str) {
     match target {
         Target::Js => {
             let kode = kompilasi(sumber, target).unwrap();
-            let berkas = simpan("uji.js", &format!("{}\nmain();\n", kode));
+            let berkas = simpan(&format!("{}.js", etiket), &format!("{}\nmain();\n", kode));
             if let Some(keluar) = jalankan("node", &[berkas.as_str()]) {
                 assert_eq!(keluar, harapan);
             }
@@ -68,7 +69,7 @@ fn uji_keluaran(sumber: &str, target: Target, harapan: &str) {
         }
         Target::Py => {
             let kode = kompilasi(sumber, target).unwrap();
-            let berkas = simpan("uji.py", &format!("{}\nmain()\n", kode));
+            let berkas = simpan(&format!("{}.py", etiket), &format!("{}\nmain()\n", kode));
             if let Some(keluar) = jalankan("python3", &[berkas.as_str()]) {
                 assert_eq!(keluar, harapan);
             }
@@ -76,8 +77,8 @@ fn uji_keluaran(sumber: &str, target: Target, harapan: &str) {
         }
         Target::C => {
             let kode = kompilasi(sumber, target).unwrap();
-            let berkas = simpan("uji.c", &format!("{}{}", kode, MAIN_C));
-            let biner = simpan("uji.bin", "");
+            let berkas = simpan(&format!("{}.c", etiket), &format!("{}{}", kode, MAIN_C));
+            let biner = simpan(&format!("{}.bin", etiket), "");
             let (src, bin) = (berkas.as_str(), biner.as_str());
             let args = ["-std=c99", "-Wall", src, "-o", bin];
             if jalankan("cc", &args).is_some() {
@@ -92,32 +93,47 @@ fn uji_keluaran(sumber: &str, target: Target, harapan: &str) {
 
 #[test]
 fn cetak_js() {
-    uji_keluaran(SUMBER, Target::Js, HARAPAN);
+    uji_keluaran("cetak_js", SUMBER, Target::Js, HARAPAN);
 }
 
 #[test]
 fn cetak_py() {
-    uji_keluaran(SUMBER, Target::Py, HARAPAN);
+    uji_keluaran("cetak_py", SUMBER, Target::Py, HARAPAN);
 }
 
 #[test]
 fn cetak_c() {
-    uji_keluaran(SUMBER, Target::C, HARAPAN);
+    uji_keluaran("cetak_c", SUMBER, Target::C, HARAPAN);
 }
 
 #[test]
 fn cetak_f64_char_js() {
-    uji_keluaran(SUMBER_F64_CHAR, Target::Js, HARAPAN_F64_CHAR);
+    uji_keluaran(
+        "cetak_f64_char_js",
+        SUMBER_F64_CHAR,
+        Target::Js,
+        HARAPAN_F64_CHAR,
+    );
 }
 
 #[test]
 fn cetak_f64_char_py() {
-    uji_keluaran(SUMBER_F64_CHAR, Target::Py, HARAPAN_F64_CHAR);
+    uji_keluaran(
+        "cetak_f64_char_py",
+        SUMBER_F64_CHAR,
+        Target::Py,
+        HARAPAN_F64_CHAR,
+    );
 }
 
 #[test]
 fn cetak_f64_char_c() {
-    uji_keluaran(SUMBER_F64_CHAR, Target::C, HARAPAN_F64_CHAR);
+    uji_keluaran(
+        "cetak_f64_char_c",
+        SUMBER_F64_CHAR,
+        Target::C,
+        HARAPAN_F64_CHAR,
+    );
 }
 
 #[test]
