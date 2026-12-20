@@ -37,6 +37,47 @@ cargo build --release
 
 Biner ada di `target/release/lontar`. Untuk percobaan cepat tanpa membangun rilis, pakai `cargo run -- <argumen>`. Untuk menjalankan hasil kompilasi, Anda juga butuh runtime tujuan: `node` untuk JavaScript, `python3` untuk Python, dan `cc` (kompiler C99) untuk C.
 
+### Diagram: dari rustup sampai program berjalan
+
+Garis tegas = jalur utama (cukup untuk memakai Lontar). Garis putus-putus = cabang opsional untuk playground di peramban.
+
+```mermaid
+flowchart TD
+    A["rustup<br/>pengelola toolchain Rust"] --> B["Rust 1.75.0 atau lebih baru<br/>rustup default stable"]
+    B --> C["cargo build --release<br/>tanpa crate eksternal"]
+    C --> D["lontar app.lontar<br/>--target js | py | c"]
+    D --> E["node<br/>menjalankan hasil JS"]
+    D --> F["python3<br/>menjalankan hasil Python"]
+    D --> G["cc (C99)<br/>membangun hasil C"]
+    B -.-> H["rustup target add<br/>wasm32-unknown-unknown"]
+    H -.-> I["cargo build --release --lib<br/>--target wasm32-unknown-unknown"]
+    I -.-> J["playground/rakit.sh<br/>lalu python3 -m http.server -d _site"]
+```
+
+Cara membacanya, langkah demi langkah:
+
+| Langkah | Perintah | Fungsinya | Cek berhasil |
+|---|---|---|---|
+| 1. rustup | Linux/macOS: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh`. Windows: unduh `rustup-init.exe` dari https://rustup.rs | Memasang `rustup`, yang mengelola versi Rust (`rustc`, `cargo`, `rustfmt`) dan target kompilasi. Lontar sendiri tidak memanggil `rustup`; ia hanya cara resmi mendapatkan Rust yang benar. | `rustup --version` |
+| 2. Toolchain | `rustup default stable` | Memilih Rust yang dipakai. Versi minimum yang didukung Lontar adalah 1.75.0 (CI menguji 1.75.0 dan stable). | `cargo --version` menampilkan 1.75.0 atau lebih baru |
+| 3. Bangun | `cargo build --release` | Mengompilasi kompiler `lontar` dari sumbernya. Tidak ada dependensi eksternal, jadi tidak ada yang diunduh selain Rust itu sendiri. | Berkas `target/release/lontar` ada |
+| 4. Kompilasi | `target/release/lontar app.lontar --target js` (atau `py`, `c`) | Mengubah program Lontar menjadi kode JavaScript, Python, atau C di stdout. | Kode tujuan tercetak; pesan kesalahan berbahasa Indonesia bila ada galat |
+| 5. Jalankan | `node`, `python3`, atau `cc` | Menjalankan hasil kompilasi. Ini runtime di luar Rust; pasang hanya yang target-nya Anda pakai. Cara lengkap per target ada di bagian berikut. | `node --version`, `python3 --version`, `cc --version` |
+
+Cabang playground (opsional): `rustup target add wasm32-unknown-unknown` menambah target WebAssembly ke toolchain yang sama. Dengan target itu, `cargo build --release --lib --target wasm32-unknown-unknown` menghasilkan `lontar.wasm`, `playground/rakit.sh` merakit situs ke `_site/`, dan `python3 -m http.server -d _site` menyajikannya (membuka `index.html` lewat `file://` tidak bisa karena peramban memblokir `fetch` untuk `.wasm`).
+
+Ringkasan: apa yang dibutuhkan untuk apa.
+
+| Tujuan | Yang harus ada |
+|---|---|
+| Membangun kompiler Lontar | `rustup` + Rust 1.75.0 atau lebih baru (membawa `cargo`) |
+| Menjalankan hasil JavaScript | `node` |
+| Menjalankan hasil Python | `python3` |
+| Menjalankan hasil C | `cc` (kompiler C99) |
+| Playground lokal | target `wasm32-unknown-unknown` dan server statis (mis. `python3`) |
+
+Menyamai CI secara ketat (opsional): `rustup toolchain install 1.75.0` lalu `rustup override set 1.75.0` di dalam folder repo. `override` hanya berlaku untuk folder itu, jadi toolchain bawaan Anda di tempat lain tidak berubah.
+
 ## Alur kerja: tulis, kompilasi, jalankan
 
 1. Tulis program di berkas `.lontar`, misalnya `halo.lontar`:
