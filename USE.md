@@ -167,7 +167,7 @@ Untuk menjalankan lokal: `rustup target add wasm32-unknown-unknown`, `cargo buil
 
 ## Fungsi bawaan `cetak`
 
-`cetak(x)` mencetak satu baris dan bernilai `()`. Argumen harus tepat satu, bertipe bilangan bulat, `bool`, atau `str`. `bool` tercetak `true`/`false` di semua target. Tipe lain (misalnya `f64` atau `char`) ditolak dengan pesan berposisi, dan `fn cetak` buatan sendiri ditolak karena nama itu milik bahasa.
+`cetak(x)` mencetak satu baris dan bernilai `()`. Argumen harus tepat satu, bertipe bilangan bulat, `f64`, `bool`, `str`, atau `char`. `bool` tercetak `true`/`false` di semua target. `f64` tercetak sebagai desimal terpendek yang tepat dan selalu bertitik (`3.0`, `0.1`, `-1.25`); format ini sama di semua target untuk nilai antara 0.0001 dan 1e16 (di luar itu, atau `NaN`/`inf`/`-0.0`, tampilannya bisa berbeda antar target). `char` tercetak sebagai karakternya sendiri (UTF-8). Tipe lain (misalnya `struct`, `enum`, atau `()`) ditolak dengan pesan berposisi, dan `fn cetak` buatan sendiri ditolak karena nama itu milik bahasa.
 
 ## Pesan kesalahan
 
@@ -182,7 +182,7 @@ Contoh jenis kesalahan: karakter tidak dikenal, string tidak ditutup, tipe tidak
 ## Batasan saat ini
 
 - Hanya satu berkas sumber; belum ada `import`/modul, input, berkas, atau jaringan. Satu-satunya fungsi bawaan adalah `cetak`.
-- `cetak` belum mendukung `f64` dan `char`.
+- `cetak` belum mendukung `struct`, `enum`, dan `()`; format `f64` hanya dijamin sama antar target pada rentang 0.0001 sampai 1e16.
 - Penugasan ke sasaran selain nama (`a.b = e`), `let` tanpa nilai awal, `mut self`, tipe majemuk (`&T`, generik), dan pola tuple/rentang/`|`/penjaga `if` belum didukung.
 - String hanya satu baris; belum ada escape `\u{..}`/`\x..` atau literal heksa/biner.
 - Hanya kesalahan pertama yang dilaporkan.

@@ -539,6 +539,13 @@ impl Generator {
                 for a in arg {
                     args.push(self.turunkan_ekspr(a)?);
                 }
+                if fungsi == "cetak" && arg[0].tipe == Tipe::Float {
+                    // `Float` selalu bertitik desimal (`3.0`), seperti Python dan C; String(3) JS = "3".
+                    return Ok(format!(
+                        "console.log((_v => Number.isInteger(_v) ? _v.toFixed(1) : String(_v))({}))",
+                        args[0]
+                    ));
+                }
                 let nama = if fungsi == "cetak" {
                     "console.log".to_string()
                 } else {

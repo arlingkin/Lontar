@@ -472,7 +472,10 @@ pub fn periksa_ekspr(e: &Ekspr, env: &mut Lingkungan) -> Result<Tipe, Kesalahan>
                     return Err(galat(e.pos, pesan));
                 }
                 let t = periksa_ekspr(&arg[0], env)?;
-                if !matches!(t, Tipe::Int | Tipe::Bool | Tipe::Str) {
+                if !matches!(
+                    t,
+                    Tipe::Int | Tipe::Float | Tipe::Bool | Tipe::Str | Tipe::Char
+                ) {
                     let pesan = format!("'cetak' belum mendukung tipe {}", t);
                     return Err(galat(arg[0].pos, pesan));
                 }

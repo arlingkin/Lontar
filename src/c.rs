@@ -15,6 +15,48 @@ fn galat(pesan: impl Into<String>) -> Kesalahan {
     Kesalahan::baru(pesan, 0, 0)
 }
 
+/// Baris tipe `()`; helper `cetak` disisipkan tepat setelahnya (lihat `ke_c`).
+const SEMAT_UNIT: &str = "typedef struct { char _u; } LontarUnit;";
+
+/// Mencetak `Float` sebagai desimal terpendek yang kembali ke nilai sama, selalu bertitik
+/// (`3.0`, `0.1`); sama dengan `String` JS dan `repr` Python pada 1e-4 <= |x| < 1e16.
+const HELPER_CETAK_F64: &str = r#"static void _lontar_cetak_f64(double x) {
+    char buf[400];
+    int p;
+    for (p = 0; p <= 20; p++) {
+        double y;
+        snprintf(buf, sizeof buf, "%.*f", p, x);
+        if (sscanf(buf, "%lf", &y) != 1 || y == x) break;
+    }
+    if (strchr(buf, '.') == NULL) strcat(buf, ".0");
+    printf("%s\n", buf);
+}
+"#;
+
+/// Mencetak `char` (poin kode Unicode) sebagai UTF-8 plus baris baru; `fwrite` agar `'\0'` ikut tercetak.
+const HELPER_CETAK_CHAR: &str = r#"static void _lontar_cetak_char(uint32_t c) {
+    char b[4];
+    size_t n = 0;
+    if (c < 0x80) {
+        b[n++] = (char)c;
+    } else if (c < 0x800) {
+        b[n++] = (char)(0xC0 | (c >> 6));
+        b[n++] = (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        b[n++] = (char)(0xE0 | (c >> 12));
+        b[n++] = (char)(0x80 | ((c >> 6) & 0x3F));
+        b[n++] = (char)(0x80 | (c & 0x3F));
+    } else {
+        b[n++] = (char)(0xF0 | (c >> 18));
+        b[n++] = (char)(0x80 | ((c >> 12) & 0x3F));
+        b[n++] = (char)(0x80 | ((c >> 6) & 0x3F));
+        b[n++] = (char)(0x80 | (c & 0x3F));
+    }
+    fwrite(b, 1, n, stdout);
+    putchar('\n');
+}
+"#;
+
 /// Menghasilkan kode C99 dari `ProgramIr`.
 pub fn ke_c(program: &ProgramIr) -> Result<String, Kesalahan> {
     let mut gen = Generator::baru(program);
@@ -23,7 +65,7 @@ pub fn ke_c(program: &ProgramIr) -> Result<String, Kesalahan> {
     gen.tulis_baris("#include <stdio.h>");
     gen.tulis_baris("#include <string.h>");
     gen.tulis_baris("");
-    gen.tulis_baris("typedef struct { char _u; } LontarUnit;");
+    gen.tulis_baris(SEMAT_UNIT);
     gen.tulis_baris("");
 
     for s in &program.struktur {
@@ -71,11 +113,34 @@ pub fn ke_c(program: &ProgramIr) -> Result<String, Kesalahan> {
         sudah = true;
     }
 
-    Ok(gen.keluaran)
+    // Helper `cetak` baru diketahui terpakai setelah badan fungsi dihasilkan, jadi disisipkan belakangan.
+    let mut helper = String::new();
+    if gen.pakai_cetak_f64 {
+        helper.push_str(HELPER_CETAK_F64);
+        helper.push('\n');
+    }
+    if gen.pakai_cetak_char {
+        helper.push_str(HELPER_CETAK_CHAR);
+        helper.push('\n');
+    }
+    if helper.is_empty() {
+        return Ok(gen.keluaran);
+    }
+    let titik = format!("{}\n\n", SEMAT_UNIT);
+    let pos = gen
+        .keluaran
+        .find(&titik)
+        .map(|i| i + titik.len())
+        .ok_or_else(|| galat("penanda tipe () tidak ditemukan untuk helper cetak"))?;
+    let mut hasil = gen.keluaran;
+    hasil.insert_str(pos, &helper);
+    Ok(hasil)
 }
 
 struct Generator {
     keluaran: String,
+    pakai_cetak_f64: bool,
+    pakai_cetak_char: bool,
     indent: usize,
     hitung_sementara: usize,
     lingkup: Vec<HashMap<String, String>>,
@@ -90,6 +155,8 @@ impl Generator {
         }
         Generator {
             keluaran: String::new(),
+            pakai_cetak_f64: false,
+            pakai_cetak_char: false,
             indent: 0,
             hitung_sementara: 0,
             lingkup: Vec::new(),
@@ -711,6 +778,14 @@ impl Generator {
                 if fungsi == "cetak" {
                     let a0 = &args[0];
                     let cetak = match arg[0].tipe {
+                        Tipe::Float => {
+                            self.pakai_cetak_f64 = true;
+                            format!("_lontar_cetak_f64({})", a0)
+                        }
+                        Tipe::Char => {
+                            self.pakai_cetak_char = true;
+                            format!("_lontar_cetak_char({})", a0)
+                        }
                         Tipe::Bool => format!(r#"printf("%s\n", ({}) ? "true" : "false")"#, a0),
                         Tipe::Str => format!(r#"printf("%s\n", {})"#, a0),
                         _ => format!(r#"printf("%lld\n", (long long)({}))"#, a0),
